@@ -1,0 +1,465 @@
+// 会话视图（契约 §5.3 / WP4-WP5 补记）：
+// - 三分区列表（运行中 / Fork 运行中 / 归档），与 sessions.list 过滤口径一致。
+// - 转录：先拉快照再按 after_cursor 增量；归档会话拒绝游标 → 整份回放；
+//   PAGE_SIZE=200，DOM 窗口 800（更早条目只留计数）。
+// - 提交：只有 agent:<id>:local:tui:<peer> 会话可输入；200 只表示已入 bus，
+//   终态看 tui.submissions.get 与 tui.admission 事件；幂等键复用，conflict 不换键重发。
+// - 生命周期：归档（单会话）；休眠与 GC 是批量运维操作，放工具条。
+
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useTranslation } from 'react-i18next'
+import { sessionsArchive, sessionsDormant, sessionsGc, sessionsList, sessionsRead } from '../api/commands'
+import type { SessionEntry, SubmissionRecord, TranscriptEntry } from '../api/types'
+import {
+  SubmissionTracker,
+  isTuiSession,
+  partitionSessions,
+  submissionView,
+} from '../lib/semantics'
+import { eventFeed } from '../lib/sse'
+import { Badge, Btn, Empty, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
+
+const PAGE_SIZE = 200
+const VIRTUAL_THRESHOLD = 800
+
+// 聊天头像：agent 用配置头像（#659 两形态：emoji / 绝对 URL，首字母回退）。
+function ChatAvatar({ agent, name }: { agent?: import('../api/types').AgentEntry | null; name: string }) {
+  if (agent?.avatar_kind === 'emoji' && agent.avatar) {
+    return <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-xs">{agent.avatar}</span>
+  }
+  if (agent?.avatar_kind === 'url' && agent.avatar) {
+    return <img src={String(agent.avatar)} alt={`${name} avatar`} loading="lazy" className="h-6 w-6 shrink-0 rounded-full border border-neutral-700 object-cover" />
+  }
+  return <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-[10px] text-neutral-400">{name.slice(0, 1).toUpperCase()}</span>
+}
+
+export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; agent?: import('../api/types').AgentEntry | null } = {}) {
+  const { t } = useTranslation()
+  const queryClient = useQueryClient()
+  const listQuery = useQuery({ queryKey: ['sessions', agentFilter ?? null], queryFn: () => sessionsList(undefined, agentFilter) })
+  const entries = listQuery.data?.entries ?? []
+  const partitions = partitionSessions(entries)
+
+  const [selected, setSelected] = useState<{ key: string; archived: boolean } | null>(null)
+  const [transcript, setTranscript] = useState<TranscriptEntry[]>([])
+  const [cursor, setCursor] = useState<number | null>(null)
+  const [hasMore, setHasMore] = useState(false)
+  const [transcriptError, setTranscriptError] = useState('')
+  const [opsError, setOpsError] = useState('')
+
+  // 默认会话：数据到达后自动选中列表第一条（运行中 → fork → 归档顺序的
+  // 第一个非空分区），省一次空态点击；用户显式选择后不再自动改选。
+  const firstSession = partitions.active[0] ?? partitions.fork[0] ?? partitions.archived[0]
+  useEffect(() => {
+    if (firstSession && !selected) {
+      setSelected({ key: firstSession.session_key, archived: firstSession.status === 'archived' })
+    }
+  }, [firstSession, selected])
+
+  // 选中后加载转录（快照 + 分页游标）。
+  const loadTranscript = useCallback(
+    async (key: string, archived: boolean, afterCursor: number | null) => {
+      try {
+        const payload = await sessionsRead({
+          session_key: key,
+          limit: archived ? undefined : PAGE_SIZE,
+          after_cursor: archived || afterCursor === null ? undefined : afterCursor,
+        })
+        // entries 是 JSON 字符串数组（服务层 to_json），此处二次解析为对象。
+        const incoming = (payload.entries ?? []).map((entry) =>
+          typeof entry === 'string' ? (JSON.parse(entry) as TranscriptEntry) : entry,
+        )
+        setTranscript((prev) => (afterCursor === null ? incoming : [...prev, ...incoming]))
+        const last = incoming.at(-1)
+        if (last && typeof last.cursor === 'number') setCursor(last.cursor)
+        setHasMore(payload.has_more === true)
+        setTranscriptError('')
+      } catch (error) {
+        setTranscriptError(errorText(error))
+      }
+    },
+    [],
+  )
+
+  function selectSession(entry: SessionEntry) {
+    const archived = entry.status === 'archived'
+    setSelected({ key: entry.session_key, archived })
+    setTranscript([])
+    setCursor(null)
+    setHasMore(false)
+    setTranscriptError('')
+  }
+
+  // 选中会话变化（含首屏自动选中与显式点击）即拉取转录。原实现只在显式点击
+  // 与 SSE 对账时拉，自动选中路径漏拉——面板停在「没有转录条目」，直到下一次
+  // 发送终态或 SSE 批次才补读，历史条目看起来像「突然出现」。
+  useEffect(() => {
+    if (selected) void loadTranscript(selected.key, selected.archived, null)
+  }, [selected, loadTranscript])
+
+  // SSE 批次到达 → 对账当前会话（SSE 只作提示，权威仍是查询）。
+  useEffect(() => {
+    const unsubscribe = eventFeed.addBatchListener(() => {
+      if (selected) void loadTranscript(selected.key, selected.archived, cursor)
+      void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+    })
+    return unsubscribe
+  }, [selected, cursor, loadTranscript, queryClient])
+
+  // 生命周期操作（token 闸后；服务端错误原文回显）。
+  const archiveMutation = useMutation({
+    mutationFn: (key: string) => sessionsArchive(key),
+    onSuccess: async () => {
+      setOpsError('')
+      await queryClient.invalidateQueries({ queryKey: ['sessions'] })
+    },
+    onError: (error) => setOpsError(errorText(error)),
+  })
+  const dormantMutation = useMutation({
+    mutationFn: (days: number) => sessionsDormant(days),
+    onSuccess: async () => {
+      setOpsError('')
+      await queryClient.invalidateQueries({ queryKey: ['sessions'] })
+    },
+    onError: (error) => setOpsError(errorText(error)),
+  })
+  const gcMutation = useMutation({
+    mutationFn: () => sessionsGc(true),
+    onSuccess: async () => {
+      setOpsError('')
+      await queryClient.invalidateQueries({ queryKey: ['sessions'] })
+    },
+    onError: (error) => setOpsError(errorText(error)),
+  })
+
+  function renderPartition(id: string, label: string, items: SessionEntry[]) {
+    return (
+      <div key={id} data-partition={id}>
+        <h3 className="mb-1 text-xs font-medium text-neutral-400">{t(label)}（{items.length}）</h3>
+        {items.length === 0 ? (
+          <p className="px-1 py-1 text-[11px] text-neutral-600">{t('无')}</p>
+        ) : (
+          <ul className="space-y-1">
+            {items.map((entry) => {
+              const active = selected?.key === entry.session_key
+              return (
+                <li key={entry.session_key}>
+                  <button
+                    type="button"
+                    aria-selected={active}
+                    onClick={() => selectSession(entry)}
+                    className={`w-full rounded border px-2 py-1.5 text-left transition-colors ${
+                      active
+                        ? 'border-emerald-700 bg-emerald-950/40'
+                        : 'border-neutral-800 bg-neutral-900 hover:bg-neutral-800'
+                    }`}
+                  >
+                    <span className="block truncate text-xs text-neutral-100">{entry.session_key}</span>
+                    <span className="block text-[11px] text-neutral-500">
+                      {[entry.agent_id, entry.kind, entry.status].filter(Boolean).join(' · ')}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    )
+  }
+
+  const visible = transcript.slice(-VIRTUAL_THRESHOLD)
+  const dropped = transcript.length - visible.length
+
+  return (
+    <div className="grid gap-3 lg:grid-cols-[320px_1fr]">
+      <div className="space-y-3">
+        <Panel
+          title={t('会话')}
+          actions={
+            <div className="flex items-center gap-1.5">
+              <Btn
+                tone="ghost"
+                disabled={dormantMutation.isPending}
+                onClick={() => dormantMutation.mutate(14)}
+                title={t('把 14 天前不活跃的会话标记为休眠（批量）')}
+              >
+                {t('休眠>14d')}
+              </Btn>
+              <Btn
+                tone="ghost"
+                disabled={gcMutation.isPending}
+                onClick={() => {
+                  if (window.confirm(t('确认 GC 已归档会话导出目录？（confirm=true）'))) gcMutation.mutate()
+                }}
+              >
+                GC
+              </Btn>
+            </div>
+          }
+        >
+          {listQuery.isLoading && <Loading />}
+          {listQuery.isError && <ErrorAlert>{errorText(listQuery.error)}</ErrorAlert>}
+          <div className="space-y-3">
+            {renderPartition('active', '运行中', partitions.active)}
+            {renderPartition('fork', '分身运行中', partitions.fork)}
+            {renderPartition('archived', '归档', partitions.archived)}
+          </div>
+          {opsError && <ErrorAlert>{opsError}</ErrorAlert>}
+        </Panel>
+      </div>
+
+      <div className="space-y-3">
+        {selected ? (
+          <>
+            <Panel
+              title={<span className="break-all">{selected.key}</span>}
+              actions={
+                <div className="flex items-center gap-1.5">
+                  {selected.archived && <Badge tone="warn">{t('归档只读 · 整份回放')}</Badge>}
+                  {!selected.archived && <Badge tone="ok">{t('可增量')}</Badge>}
+                  {!selected.archived && (
+                    <Btn
+                      tone="danger"
+                      disabled={archiveMutation.isPending}
+                      onClick={() => archiveMutation.mutate(selected.key)}
+                    >
+                      {t('归档')}
+                    </Btn>
+                  )}
+                </div>
+              }
+            >
+              <div className="mb-1 flex items-center justify-between text-[11px] text-neutral-500">
+                <span>
+                  {transcript.length} {t('条')}{dropped > 0 ? ` · ${t('更早 {{n}} 条未渲染', { n: dropped })}` : ''}
+                </span>
+                {hasMore && cursor !== null && !selected.archived && (
+                  <Btn tone="ghost" onClick={() => void loadTranscript(selected.key, false, cursor)}>
+                    {t('加载更早（下一页）')}
+                  </Btn>
+                )}
+              </div>
+              {transcriptError && <ErrorAlert>{transcriptError}</ErrorAlert>}
+              <div className="h-[46vh] overflow-auto rounded bg-neutral-950 px-3 py-2">
+                {visible.length === 0 ? (
+                  <Empty>{t('没有转录条目')}</Empty>
+                ) : (
+                  visible.map((entry) => {
+                    // 聊天式布局：user 在右侧（天蓝气泡），agent 在左侧带头像昵称。
+                    const isUser = entry.role === 'user'
+                    const agentName = agent?.display_name || agent?.id || agentFilter || '?'
+                    return (
+                    <div key={entry.cursor}>
+                      {/* 长水平分割线居中显示序号：cursor 即 transcripts.id（增量拉取游标） */}
+                      <div className="flex items-center gap-2 py-1.5" role="separator" aria-label={`cursor ${entry.cursor}`}>
+                        <span className="h-px flex-1 bg-neutral-800" />
+                        <span className="text-[10px] text-neutral-600">{entry.cursor}</span>
+                        <span className="h-px flex-1 bg-neutral-800" />
+                      </div>
+                      <div className={`flex items-start gap-2 pb-1.5 ${isUser ? 'flex-row-reverse' : ''}`}>
+                        {isUser ? (
+                          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-sky-900/60 text-[10px] text-sky-300">{t('你')}</span>
+                        ) : (
+                          <ChatAvatar agent={agent} name={agentName} />
+                        )}
+                        <div className={`flex max-w-[85%] flex-col gap-0.5 ${isUser ? 'items-end' : 'items-start'}`}>
+                          <div className={`flex items-center gap-2 text-[11px] text-neutral-500 ${isUser ? 'flex-row-reverse' : ''}`}>
+                            <span className="text-neutral-400">{isUser ? t('你') : agentName}</span>
+                            <span>{entry.created_at}</span>
+                          </div>
+                          <div
+                            className={`whitespace-pre-wrap break-words rounded-lg border px-2.5 py-1.5 text-xs ${
+                              isUser ? 'border-sky-800 bg-sky-950/60 text-neutral-100' : 'border-neutral-800 bg-neutral-900 text-neutral-200'
+                            }`}
+                          >
+                            {entry.content}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    )
+                  })
+                )}
+              </div>
+            </Panel>
+            <Composer
+              sessionKey={selected.key}
+              archived={selected.archived}
+              onSettled={() => {
+                if (selected) void loadTranscript(selected.key, selected.archived, cursor)
+              }}
+            />
+          </>
+        ) : (
+          <Panel title={t('转录')}>
+            <Empty>{t('从左侧选择一个会话')}</Empty>
+          </Panel>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---- 提交状态机（M9.1-WP5）：与页面解耦的状态都收在 Composer 内 ----
+
+function Composer({
+  sessionKey,
+  archived,
+  onSettled,
+}: {
+  sessionKey: string
+  archived: boolean
+  onSettled: () => void
+}) {
+  const queryClient = useQueryClient()
+  const { t } = useTranslation()
+  const trackerRef = useRef(new SubmissionTracker())
+  const [record, setRecord] = useState<SubmissionRecord | null>(null)
+  const [composerError, setComposerError] = useState('')
+  const [input, setInput] = useState('')
+  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  const tui = isTuiSession(sessionKey)
+
+  // 刷新恢复：先按持久快照找回，再以服务端状态覆盖；非终态则继续轮询。
+  useEffect(() => {
+    setRecord(null)
+    setComposerError('')
+    if (!tui) return
+    const tracker = trackerRef.current
+    void tracker.restore(sessionKey).then((restored) => {
+      if (restored) {
+        setRecord(restored)
+        if (!submissionView(restored.status).terminal) startPoll(restored)
+      }
+    })
+    return () => stopPoll()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionKey])
+
+  function stopPoll() {
+    if (pollRef.current) clearInterval(pollRef.current)
+    pollRef.current = null
+  }
+
+  function startPoll(from: SubmissionRecord) {
+    stopPoll()
+    pollRef.current = setInterval(() => {
+      void trackerRef.current.refresh(from).then((next) => {
+        if (!next) {
+          stopPoll()
+          setRecord(null)
+          return
+        }
+        setRecord(next)
+        if (submissionView(next.status).terminal) {
+          stopPoll()
+          // 终态后对账一次转录（SSE 事件路径另有批次对账，这里是轮询路径）。
+          onSettled()
+          void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+        }
+      })
+    }, 1000)
+  }
+
+  // SSE admission 事件到达 → 立即更新（权威仍是轮询与查询）。
+  useEffect(() => {
+    const unsubscribe = eventFeed.addBatchListener((events) => {
+      for (const event of events) {
+        if (event.type !== 'event.tui.admission') continue
+        const payload = (event.parsed as { payload?: Record<string, unknown> } | null)?.payload
+        setRecord((current) => {
+          if (!current) return current
+          if (String(payload?.client_submission_id ?? '') !== current.clientSubmissionId) return current
+          const next: SubmissionRecord = {
+            ...current,
+            status: String(payload?.status ?? current.status),
+            reason: (payload?.reason as string | undefined) ?? current.reason,
+          }
+          if (submissionView(next.status).terminal) stopPoll()
+          return next
+        })
+      }
+    })
+    return unsubscribe
+  }, [])
+
+  async function send(reuseId: string | null) {
+    const content = input.trim()
+    if (content === '') return
+    const tracker = trackerRef.current
+    const result = await tracker.submit(sessionKey, content, reuseId)
+    if (result.kind === 'ok') {
+      setComposerError('')
+      setInput('')
+      setRecord(result.record)
+      if (!submissionView(result.record.status).terminal) startPoll(result.record)
+    } else if (result.kind === 'conflict') {
+      // 同键不同文：如实呈现，不静默换键重发（换键等于二次入 bus）。
+      setComposerError(t('client_submission_conflict · 同一提交键内容不同，未重发'))
+    } else {
+      setComposerError(t('发送失败：{{error}}（可重试，复用同一提交键）', { error: result.error }))
+    }
+  }
+
+  const view = record ? submissionView(record.status, record.reason) : null
+  const canRetry = record !== null && record.status === 'error' && record.content === input.trim()
+
+  if (archived) {
+    return (
+      <Panel title={t('对话输入')}>
+        <Empty>{t('归档会话只读，不能提交')}</Empty>
+      </Panel>
+    )
+  }
+
+  return (
+    <Panel title={t('对话输入')}>
+      {!tui ? (
+        <Empty>{t('该会话不是 tui 本地会话（agent:<id>:local:tui:<peer>），不能提交')}</Empty>
+      ) : (
+        <>
+          <div className="flex items-end gap-2">
+            <textarea
+              value={input}
+              rows={2}
+              disabled={false}
+              placeholder={t('Enter 发送；Shift+Enter 换行')}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault()
+                  void send(canRetry ? record!.clientSubmissionId : null)
+                }
+              }}
+              className="min-w-0 flex-1 resize-y rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-neutral-100"
+            />
+            <Btn
+              tone="primary"
+              disabled={input.trim() === ''}
+              onClick={() => void send(canRetry ? record!.clientSubmissionId : null)}
+            >
+              {t('发送')}
+            </Btn>
+          </div>
+          <div className="mt-1.5 flex items-center gap-2 text-[11px]">
+            {view ? (
+              <Badge tone={view.tone === 'ok' ? 'ok' : view.tone === 'error' ? 'error' : 'warn'}>
+                {t(view.label)}
+                {view.detail ? ` · ${view.detail}` : ''}
+              </Badge>
+            ) : (
+              <span className="text-neutral-500">{t('打开状态只代表「已入 bus」，终态看准入状态')}</span>
+            )}
+            {record && <span className="text-neutral-600">{record.clientSubmissionId}</span>}
+          </div>
+          {composerError && <ErrorAlert>{composerError}</ErrorAlert>}
+        </>
+      )}
+    </Panel>
+  )
+}
+
+// 订阅经 eventFeed.addBatchListener（多订阅者安全）；页面卸载即退订。

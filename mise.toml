@@ -1,0 +1,3 @@
+# 本机/CI 工具链钉版（自 sebas 主仓 mise.toml 随迁，版本口径不变）。
+[tools]
+node = "24.7.0"
