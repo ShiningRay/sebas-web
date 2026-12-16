@@ -9,7 +9,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # pnpm 版本取自 package.json 的 packageManager 字段（单一事实源）
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
