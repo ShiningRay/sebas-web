@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # pnpm 版本取自 package.json 的 packageManager 字段（单一事实源）
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 24
