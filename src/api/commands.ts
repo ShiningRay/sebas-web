@@ -360,10 +360,10 @@ export function accountAction(
   return apiWrite<Record<string, unknown>>(`/api/v1/accounts.${command}`, body)
 }
 
-// 渠道账号创建（本期仅 email）：凭据经后端进 vault，YAML 只留 keyring 引用；
-// 落盘即热启动适配器（reload 差量装配）。
-export function accountsCreate(input: { channel: string; account_id: string; platform: string; user: string; password: string }) {
-  return apiWrite<{ channel: string; account_id: string; address: string; applied: boolean; degraded?: string[] }>(
+// 渠道账号创建（Q4，accounts-admin-write.md §4.2）：不接凭据——账号落盘后
+// health 报 missing，凭据经 accounts.rotate-credential 补齐后随重建启动。
+export function accountsCreate(input: { channel: string; account_id: string; platform?: string }) {
+  return apiWrite<{ channel: string; account_id: string; health: string; applied: boolean; degraded?: string[] }>(
     '/api/v1/accounts.create',
     input,
   )
