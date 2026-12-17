@@ -90,7 +90,7 @@ function ChannelCard({ data, selected }: NodeProps<BindingNode>) {
       <div className="flex items-center gap-2">
         <span aria-hidden className="w-5 text-center text-sm">{CHANNEL_ICONS[d.channel] ?? '🔌'}</span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs text-neutral-100">{d.channel}</span>
+          <span className="block truncate text-xs text-neutral-100">{t(d.channel)}</span>
           <code className="block truncate text-[10px] text-neutral-500" title={d.address || d.accountId}>{d.address || d.accountId}</code>
         </span>
         <span className={`inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] leading-none ${HEALTH_TONES[d.health] === 'ok' ? 'border-emerald-800 bg-emerald-900/60 text-emerald-300' : HEALTH_TONES[d.health] === 'warn' ? 'border-amber-800 bg-amber-900/60 text-amber-300' : HEALTH_TONES[d.health] === 'error' ? 'border-red-800 bg-red-900/60 text-red-300' : 'border-neutral-700 bg-neutral-800 text-neutral-400'}`}>

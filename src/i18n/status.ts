@@ -46,3 +46,12 @@ export const labelsZh: Record<string, string> = {
   model: '模型',
   persona_file: '人格文件',
 }
+
+// 渠道类型名反译（zh 模式）：取值域=主仓 src/channels/ 注册面（email/wecom/lark/
+// telegram/slack/tui）。只登记有中文惯用名的渠道；telegram/slack 无通行中文名，
+// 不登记即中英两模式都显示英文原文，属有意为之。tui 是本地交互渠道，不在账号面出现。
+export const channelsZh: Record<string, string> = {
+  email: '邮箱',
+  wecom: '企业微信',
+  lark: '飞书',
+}
