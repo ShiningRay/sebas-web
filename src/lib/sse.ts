@@ -1,9 +1,13 @@
 // SSE 事件流（契约 §5.3）：带 header 的 fetch 流式读取，不用 EventSource
 // （后者无法设 Authorization，会把 token 逼到 query 上）。
 // SSE 只作低延迟提示，不承担权威状态：重连成功后按游标/查询对账一次；
-// 断线退避 1s→2s→…→30s 封顶。
+// 断线退避 1s→2s→…→30s 封顶。帧切分见 sseFrames.ts（规范空行帧与网关旧实现
+// 的单换行帧都认）。
 
 import { getToken } from './api'
+import { parseSseChunk } from './sseFrames'
+
+export { parseSseChunk } from './sseFrames'
 
 export const BACKOFF_BASE_MS = 1000
 export const BACKOFF_MAX_MS = 30000
@@ -11,23 +15,6 @@ export const BACKOFF_MAX_MS = 30000
 export function backoffDelay(attempt: number): number {
   const exp = Math.min(attempt, 5)
   return Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * 2 ** exp)
-}
-
-// 从 SSE 字节流缓冲里切出完整事件（以空行分隔）；返回剩余未完成部分。
-export function parseSseChunk(buffer: string): { events: string[]; rest: string } {
-  const events: string[] = []
-  let rest = buffer
-  let index: number
-  while ((index = rest.indexOf('\n\n')) >= 0) {
-    const block = rest.slice(0, index)
-    rest = rest.slice(index + 2)
-    const data: string[] = []
-    for (const line of block.split('\n')) {
-      if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
-    }
-    if (data.length > 0) events.push(data.join('\n'))
-  }
-  return { events, rest }
 }
 
 export type FeedStatus = 'idle' | 'connecting' | 'live' | 'retry' | 'needs-token' | 'stopped'
