@@ -394,3 +394,58 @@ export function projectionsRevoke(body: Record<string, unknown>) {
 export function configReload() {
   return apiWrite<Record<string, unknown>>('/api/v1/config.reload', {})
 }
+
+// ---- onboarding（Web 扫码接线，主仓 #867）----
+
+export interface OnboardingBeginInput {
+  channel: string
+  account_id: string
+  agent_id?: string
+}
+
+// begin 载荷：device_code 与凭据驻网关内存，web 只见 URL、01 矩阵与间隔。
+export interface OnboardingBeginPayload {
+  attempt_id: string
+  channel: string
+  platform: string
+  verification_url: string
+  qr_matrix: string[]
+  interval: number
+  expires_in: number
+}
+
+// poll 载荷：waiting|slow_down 为在途态，其余为终态（authorized 时后端已同步
+// 落地并回五态回执 + restart_required/degraded）。
+export interface OnboardingPollPayload {
+  status:
+    | 'waiting'
+    | 'slow_down'
+    | 'denied'
+    | 'expired'
+    | 'failed'
+    | 'accepted'
+    | 'unverified'
+    | 'duplicate'
+    | 'rejected'
+    | 'cancelled'
+  attempt_id: string
+  interval?: number
+  message?: string
+  notes?: string[]
+  ok?: boolean
+  retryable?: boolean
+  restart_required?: string[]
+  degraded?: string[]
+}
+
+export function onboardingBegin(input: OnboardingBeginInput) {
+  return apiWrite<OnboardingBeginPayload>('/api/v1/onboarding.begin', input)
+}
+
+export function onboardingPoll(attemptId: string) {
+  return apiWrite<OnboardingPollPayload>('/api/v1/onboarding.poll', { attempt_id: attemptId })
+}
+
+export function onboardingCancel(attemptId: string) {
+  return apiWrite<OnboardingPollPayload>('/api/v1/onboarding.cancel', { attempt_id: attemptId })
+}
