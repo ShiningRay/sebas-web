@@ -59,8 +59,9 @@ export function FlowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePositio
   return (
     <>
       <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />
-      {pulse && <EdgeGlow key={pulse.at} path={path} pulse={pulse} />}
-      {pulse && !reducedMotion && <FlowTraveller key={pulse.at} path={path} dir={pulse.dir} />}
+      {/* 两个兄弟元素各自带前缀：同值 key 会被 React 判为重复（2026-12-19 真机报错实证） */}
+      {pulse && <EdgeGlow key={`glow-${pulse.at}`} path={path} pulse={pulse} />}
+      {pulse && !reducedMotion && <FlowTraveller key={`dot-${pulse.at}`} path={path} dir={pulse.dir} />}
     </>
   )
 }
