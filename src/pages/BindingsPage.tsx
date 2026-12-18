@@ -1,8 +1,9 @@
 // 绑定视图：渠道↔Agent 绑定画布（@xyflow/react）。
-// 诚实性口径：绑定命令（create/update/delete）未接线（#692–#697 后续提案），
-// 按「不伪造数据」原则——节点取真实 accounts.list / agents.list 数据，
-// Agent 状态徽标由 sessions.list 按契约 §3.2 四档聚合派生（agent_roster 同口径），
-// 画布上无边（不画示意线）；待提案接线后在同一画布渲染真实绑定关系。
+// 诚实性口径：按「不伪造数据」原则——节点取真实 accounts.list / agents.list 数据，
+// 连线取 bindings.list 的真实绑定（画布连线即创建绑定，落盘热生效），
+// Agent 状态徽标由 sessions.list 按契约 §3.2 四档聚合派生（agent_roster 同口径）。
+// 消息流动画（#5）：订阅 SSE 的 transcript.appended，按会话键找到渠道节点 → 连线 →
+// Agent 节点，入站正向、回复反向（映射与时序在 lib/flowPulse.ts，渲染在 BindingsFlow.tsx）。
 // 节点可拖拽、画布可缩放平移；初始两列定位（渠道左列 / 智能体右列）。
 // 画布撑满视口（2026-12-17 用户裁决）：App.tsx 对 /bindings 全宽不限列，页内 flex 链吃满剩余高度。
 
@@ -22,12 +23,16 @@ import {
   type NodeProps,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { agentsList, bindingsCreate, bindingsList, bindingsRemove, accountsList, sessionsList } from '../api/commands'
 import type { AccountEntry, AgentEntry, SessionEntry } from '../api/types'
 import { ErrorAlert, Loading, Panel, errorText } from '../components/ui'
+import { applyTranscriptFlow, type NodePulse } from '../lib/flowPulse'
+import { eventFeed } from '../lib/sse'
+import { FlowEdge, type BindingEdge } from './BindingsFlow'
+import { useFlowPulse } from './useFlowPulse'
 
 const CHANNEL_ICONS: Record<string, string> = {
   email: '📮',
@@ -80,12 +85,20 @@ type ChannelNodeData = { channel: string; accountId: string; address: string; he
 type AgentNodeData = { agentId: string; letter: string; avatar: string | null; status: string }
 type BindingNode = Node<ChannelNodeData | AgentNodeData>
 
-function ChannelCard({ data, selected }: NodeProps<BindingNode>) {
+// 脉冲期间卡片亮起：方向决定色相（index.css 的 .flow-node-*）。
+function flowClass(pulse: NodePulse | undefined): string {
+  return pulse ? `flow-node-${pulse.dir}` : ''
+}
+
+function ChannelCard({ id, data, selected }: NodeProps<BindingNode>) {
   const { t } = useTranslation()
+  const pulse = useFlowPulse(id)
   if (!('channel' in data)) return null
   const d = data as ChannelNodeData
   return (
-    <div className={`w-[220px] rounded border bg-neutral-900 px-2.5 py-2 ${selected ? 'border-emerald-500 ring-1 ring-emerald-500/50' : 'border-neutral-800'}`}>
+    <div className={`relative w-[220px] rounded border bg-neutral-900 px-2.5 py-2 ${selected ? 'border-emerald-500 ring-1 ring-emerald-500/50' : 'border-neutral-800'} ${flowClass(pulse)}`}>
+      {/* 扩散环只在亮起瞬间放一次；key 取脉冲序号，连续脉冲时重放 */}
+      {pulse && <span key={pulse.seq} aria-hidden className="flow-burst" />}
       {/* 连线方向：渠道账号（源）→ 智能体（目标）的入站绑定 */}
       <Handle type="source" position={Position.Right} className="!h-2 !w-2 !border-neutral-600 !bg-neutral-700" />
       <div className="flex items-center gap-2">
@@ -103,12 +116,15 @@ function ChannelCard({ data, selected }: NodeProps<BindingNode>) {
   )
 }
 
-function AgentCard({ data, selected }: NodeProps<BindingNode>) {
+function AgentCard({ id, data, selected }: NodeProps<BindingNode>) {
   const { t } = useTranslation()
+  const pulse = useFlowPulse(id)
   if (!('agentId' in data)) return null
   const d = data as AgentNodeData
   return (
-    <div className={`w-[220px] rounded border bg-neutral-900 px-2.5 py-2 ${selected ? 'border-emerald-500 ring-1 ring-emerald-500/50' : 'border-neutral-800'}`}>
+    <div className={`relative w-[220px] rounded border bg-neutral-900 px-2.5 py-2 ${selected ? 'border-emerald-500 ring-1 ring-emerald-500/50' : 'border-neutral-800'} ${flowClass(pulse)}`}>
+      {/* 扩散环只在亮起瞬间放一次；key 取脉冲序号，连续脉冲时重放 */}
+      {pulse && <span key={pulse.seq} aria-hidden className="flow-burst" />}
       <Handle type="target" position={Position.Left} className="!h-2 !w-2 !border-neutral-600 !bg-neutral-700" />
       <div className="flex items-center gap-2">
         {d.avatar ? (
@@ -126,6 +142,8 @@ function AgentCard({ data, selected }: NodeProps<BindingNode>) {
 }
 
 const NODE_TYPES = { channel: ChannelCard, agent: AgentCard }
+// 覆盖 xyflow 的 default 边类型（见 BindingsFlow.tsx 的 FlowEdge）。
+const EDGE_TYPES = { default: FlowEdge }
 
 // 初始两列定位：渠道左列 x=40、智能体右列 x=320，纵向 72px 步进。
 function buildNodes(accounts: AccountEntry[], agents: AgentEntry[], sessionEntries: SessionEntry[]): BindingNode[] {
@@ -175,14 +193,22 @@ export function BindingsPage() {
   // 受控画布必须配 onNodesChange 回写状态，否则拖拽被锁死；数据到达后同步进
   // useNodesState（用户拖拽只改内部 state，不与 refetch 冲突）。
   const [nodes, setNodes, onNodesChange] = useNodesState<BindingNode>([])
-  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([])
+  const [edges, setEdges, onEdgesChange] = useEdgesState<BindingEdge>([])
   const initialNodes = useMemo(() => buildNodes(accountRows, agentRows, sessionEntries), [accountRows, agentRows, sessionEntries])
+  // 数据刷新只换节点内容，位置沿用画布上的现值：AppShell 对每个 SSE 批次都会失效
+  // sessions 查询，整体替换会把用户拖过的位置弹回初始两列。
   useEffect(() => {
-    setNodes(initialNodes)
+    setNodes((current) => {
+      const positions = new Map(current.map((node) => [node.id, node.position]))
+      return initialNodes.map((node) => {
+        const position = positions.get(node.id)
+        return position ? { ...node, position } : node
+      })
+    })
   }, [initialNodes, setNodes])
 
   // 绑定连线（渠道账号 → Agent）：edge id 带 binding index，data 存三元组供删边。
-  const initialEdges = useMemo<Edge[]>(
+  const initialEdges = useMemo<BindingEdge[]>(
     () =>
       (bindings.data?.bindings ?? []).map((binding) => {
         const source = initialNodes.find((node) => node.id.startsWith('channel:') && 'accountId' in node.data && node.data.accountId === binding.account)
@@ -199,6 +225,20 @@ export function BindingsPage() {
   useEffect(() => {
     setEdges(initialEdges)
   }, [initialEdges, setEdges])
+
+  // 消息流动画（#5）：SSE 批次里的转录事件按当前画布映射成脉冲。画布经 ref 取最新值，
+  // 订阅只挂一次（SSE 连接由 AppShell 整站共享）。
+  const canvasRef = useRef({ nodes, edges })
+  useEffect(() => {
+    canvasRef.current = { nodes, edges }
+  }, [nodes, edges])
+  useEffect(
+    () =>
+      eventFeed.addBatchListener((events) => {
+        for (const event of events) applyTranscriptFlow(event, canvasRef.current.nodes, canvasRef.current.edges)
+      }),
+    [],
+  )
 
   const createBindingMutation = useMutation({
     mutationFn: (body: { channel: string; account: string; agent: string }) => bindingsCreate(body),
@@ -270,6 +310,7 @@ export function BindingsPage() {
               connection.source.startsWith('channel:') && connection.target.startsWith('agent:')
             }
             nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
             fitView
             minZoom={0.5}
             proOptions={{ hideAttribution: false }}
