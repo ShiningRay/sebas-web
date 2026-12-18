@@ -12,6 +12,8 @@ import type {
   AgentEntry,
   AgentsListPayload,
   ApprovalsPendingPayload,
+  ExternalCollectionsListPayload,
+  ExternalFailuresListPayload,
   ExternalObjectsListPayload,
   ModelsListPayload,
   RemindersListPayload,
@@ -197,6 +199,36 @@ export function externalObjectsList() {
   return apiAuth<ExternalObjectsListPayload>('/api/v1/external.objects.list', {
     params: { allow_cross_account_details: true },
   })
+}
+
+// 连接器清单（配置内每条 + 镜像库集合通道 + provider 验证标注）
+export function externalCollectionsList() {
+  return apiAuth<ExternalCollectionsListPayload>('/api/v1/external.collections.list')
+}
+
+export function externalFailuresList() {
+  return apiAuth<ExternalFailuresListPayload>('/api/v1/external.failures.list')
+}
+
+export interface ExternalConnectorTarget {
+  provider: string
+  account_id: string
+  collection_id: string
+}
+
+// 停用连接器：projection_policy 必须显式二选一（keep 保留投影 / cleanup 清理），
+// 缺省或非法服务端 fail-closed 拒；不删本地承诺、历史与原文快照。
+export function externalConnectorsDisable(input: ExternalConnectorTarget & { projection_policy: 'keep' | 'cleanup' }) {
+  return apiWrite<{ deactivated: unknown }>('/api/v1/external.connectors.disable', input)
+}
+
+export function externalCollectionsRestore(input: ExternalConnectorTarget) {
+  return apiWrite<{ restored: unknown }>('/api/v1/external.collections.restore', input)
+}
+
+// 手动唤醒同步驱动：异步受理（202），请求不阻塞等网络；409 = 驱动未运行
+export function externalSyncTrigger() {
+  return apiWrite<{ triggered: boolean }>('/api/v1/external.sync.trigger', {})
 }
 
 // ---- workflows / runs ----

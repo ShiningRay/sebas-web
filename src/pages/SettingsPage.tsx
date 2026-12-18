@@ -3,16 +3,19 @@
 //   刷新自动回填；仍不进 URL、不落日志；清空录入即清除持久化）+ 连接状态总览。
 // - 服务端配置操作：config.reload（热重载，token）+ 调度配置四命令
 //   （config.scheduling.get / validate / update / reset）。
-//   其余配置域（模型路由、渠道、仓库等）后端只走文件与 IPC，不在 HTTP 面开放。
+//   其余配置域（模型路由、渠道、仓库等）后端只走文件与 IPC，不在 HTTP 面开放；
+//   外部日历连接器同属此类，本页只给配置指引，状态与管理在日历页。
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
+import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { hasToken, setToken, subscribeToken } from '../lib/api'
 import { eventFeed } from '../lib/sse'
 import { configReload, schedulingConfigGet, sessionsList } from '../api/commands'
 import { Badge, Btn, Empty, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
+import { CALENDAR_CONNECTORS_GUIDE } from '../lib/calendarConnectorsGuide'
 
 function useToken() {
   return useSyncExternalStore(subscribeToken, hasToken, hasToken)
@@ -139,6 +142,22 @@ export function SettingsPage() {
         <p className="mt-2 text-[11px] text-neutral-500">
           {t('配置文件本体在服务端磁盘；Web 面不做通用配置编辑器（服务端校验单源在 loader）。')}
         </p>
+      </Panel>
+
+      <Panel
+        title={t('外部日历同步')}
+        actions={<Link className="text-xs text-emerald-400 hover:underline" to="/calendar">{t('去日历看状态')}</Link>}
+      >
+        <p className="text-xs text-neutral-400">
+          {t('外部日历（CalDAV / Google Calendar / Microsoft 365）的只读镜像连接器在服务端 config.yaml 的 calendar.connectors 下声明；凭据不进配置文件，经 vault 写入。保存后热重载或重启 gateway 即开始同步。')}
+        </p>
+        <pre className="mt-2 max-h-72 overflow-auto rounded bg-neutral-950 px-2.5 py-2 text-[11px] text-neutral-300">
+          {CALENDAR_CONNECTORS_GUIDE.yaml}
+        </pre>
+        <p className="mt-2 text-[11px] text-neutral-500">{t('凭据从标准输入写入 vault（不回显、不进 shell 历史）：')}</p>
+        <pre className="mt-1 overflow-x-auto rounded bg-neutral-950 px-2.5 py-2 text-[11px] text-neutral-300">
+          {CALENDAR_CONNECTORS_GUIDE.vault.join('\n')}
+        </pre>
       </Panel>
 
       <Panel

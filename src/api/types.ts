@@ -295,3 +295,77 @@ export interface ExternalObjectEntry {
 export interface ExternalObjectsListPayload {
   objects: ExternalObjectEntry[]
 }
+
+// ---- 外部日历连接器（calendar.connectors 配置面 + 同步驱动，主仓契约 §9.13）----
+// 集合通道行：游标值（Graph deltaLink 等可带凭据）与 watch 订阅 id 服务端不出管理面，
+// 只有有无（has_cursor）与种类（cursor_kind）。
+export interface ExternalCollectionEntry {
+  provider: string
+  account_id: string
+  collection_id: string
+  name: string | null
+  collection_type: string
+  access: string
+  delta_mode: string
+  privacy_profile: string
+  enabled: boolean
+  last_reconcile_status: string | null
+  last_reconciled_at: string | null
+  has_cursor: boolean
+  cursor_kind: string | null
+  auth_blocked: boolean
+  auth_failed_count: number
+  last_auth_error: string | null
+  next_auth_probe_at: string | null
+}
+
+// 连接器状态：配置里每条一项；未能装配的（缺凭据 / 已停用）status = not_assembled，
+// errors 首项即原因（只含 vault 键路径，不含秘密）。
+export interface ExternalConnectorStatus {
+  provider: string
+  account: string
+  status: string
+  started_at: string | null
+  finished_at: string | null
+  collections: number
+  upserted: number
+  deleted: number
+  errors: string[]
+}
+
+export interface ProviderVerification {
+  provider: string
+  status: string
+  label: string
+}
+
+export interface ExternalCollectionsListPayload {
+  collections: ExternalCollectionEntry[]
+  connectors: ExternalConnectorStatus[]
+  provider_verification: ProviderVerification[]
+}
+
+// 四失败态 + revoked（PrivacyView.failure_summary）：不掩盖局部失败，逐集合一条
+export interface ExternalFailureEntry {
+  status: string
+  source: string
+  provider: string
+  account_id: string
+  collection_id: string
+  last_reconciled_at: string | null
+  affected_link_count: number
+  severity: string
+  fail_closed: boolean
+  message: string
+}
+
+export interface ExternalFailuresListPayload {
+  failures: {
+    stale: ExternalFailureEntry[]
+    conflicted: ExternalFailureEntry[]
+    partial_failure: ExternalFailureEntry[]
+    unknown: ExternalFailureEntry[]
+    revoked: ExternalFailureEntry[]
+  }
+  provider_verification: ProviderVerification[]
+}
