@@ -132,7 +132,7 @@ export function LegendPanel({ agentsById }: { agentsById: Map<string, AgentEntry
         </div>
         <p>{t('时间口径：due_at / start_at 权威，due_wall / wall_start 只作兜底；两者皆缺不进格子。')}</p>
         <p>{t('外部镜像按集合 privacy_profile 裁切（busy_only 只显通用标签）；本页已显式授权跨账户查看 details 档（allow_cross_account_details=true）。')}</p>
-        <p>{t('格子只读：Today 六段仍是权威口径，本页不做任何写操作。')}</p>
+        <p>{t('格子只读：Today 六段仍是权威口径；本页的写操作只有连接器面板的停用 / 恢复 / 立即同步。')}</p>
       </div>
     </Panel>
   )

@@ -23,7 +23,7 @@ const MATRIX: Row[] = [
   { view: '工作流', commands: 'workflows.list / create / update / delete / enable（token）', status: 'token' },
   { view: '运行', commands: 'runs.list / get（token）· runs.cancel / replay（token）', status: 'token' },
   { view: '触发器', commands: 'workflows.list 的 trigger 派生（只读）', status: 'partial', note: '触发器经工作流 DSL 定义' },
-  { view: '日历', commands: 'commitments.list · reminders.list · external.objects.list · today.view · workflows.list · agents.list（token）', status: 'token', note: '五类来源月历摊平；cron 按后端 UTC 语义前端展开' },
+  { view: '日历', commands: 'commitments.list · reminders.list · today.view · workflows.list · agents.list · external.objects.list / collections.list / failures.list · external.sync.trigger / connectors.disable / collections.restore（token）', status: 'token', note: '五类来源月历摊平 + 外部日历连接器面板（状态 / 失败 / 停用恢复 / 手动同步；连接器本身在服务端配置文件声明）；cron 按后端 UTC 语义前端展开' },
   { view: '账号', commands: 'accounts.list / channels.probe / enable / disable / rotate-credential', status: 'token' },
   { view: '绑定', commands: 'bindings.list / create / remove（token；画布连线落盘热生效）', status: 'token' },
   { view: '工具', commands: 'tools.list（token，turn 期真值 + allow 差集）', status: 'token' },

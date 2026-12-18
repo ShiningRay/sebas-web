@@ -35,6 +35,7 @@ import {
   type CalendarMonth,
 } from '../lib/calendar'
 import { Badge, Btn, Empty, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
+import { CalendarConnectors } from './CalendarConnectors'
 import { CalAvatar, CronPanel, LegendPanel, OwnershipPanel, UndatedPanel } from './CalendarPanels'
 
 const ALL_SOURCE_IDS: CalSource[] = CAL_SOURCES.map((s) => s.id)
@@ -266,6 +267,8 @@ export function CalendarPage() {
           {t('格子只读：五类来源按日期摊平（承诺 / 外部镜像 / 临时预计 / 提醒 / 定时工作流）；Today 六段仍是权威口径。')}
         </p>
       </Panel>
+
+      <CalendarConnectors />
 
       <Panel
         title={t('当日明细 · {{date}}', { date: selected })}
