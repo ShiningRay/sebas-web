@@ -134,7 +134,7 @@ export interface SkillUsage {
 export interface SkillEntry {
   name: string
   description: string
-  role: string
+  role: string | null
   path: string
   locked: boolean
   usage: SkillUsage
@@ -150,7 +150,7 @@ export interface SkillViewPayload {
   name: string
   body: string
   front_matter: Record<string, unknown>
-  role: string
+  role: string | null
   path: string
   locked: boolean
 }

@@ -17,11 +17,14 @@ export function Panel({
   actions,
   children,
   className = '',
+  contentClassName = '',
 }: {
   title?: ReactNode
   actions?: ReactNode
   children: ReactNode
   className?: string
+  /** 透传 CardContent：全高画布等布局场景用（如 flex-1 min-h-0），不影响既有 19 页调用 */
+  contentClassName?: string
 }) {
   return (
     <Card className={className}>
@@ -31,7 +34,7 @@ export function Panel({
           {actions !== undefined && <CardAction>{actions}</CardAction>}
         </CardHeader>
       )}
-      <CardContent>{children}</CardContent>
+      <CardContent className={contentClassName}>{children}</CardContent>
     </Card>
   )
 }

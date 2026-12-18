@@ -65,3 +65,114 @@ body {
     'Microsoft YaHei',
     sans-serif;
 }
+
+/* 概览画布消息流动画（#5）：入站 sky、出站 emerald。节点高亮是边框加外发光，
+   .flow-burst 是亮起瞬间的一次性扩散环（React 以脉冲序号作 key 重放）。
+   时长与 lib/flowPulse.ts 对应：光点行程 620ms 加余辉 400ms。 */
+:root {
+  --flow-in: #38bdf8;
+  --flow-out: #34d399;
+}
+
+.flow-node-in,
+.flow-node-out {
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+.flow-node-in {
+  border-color: var(--flow-in);
+  box-shadow:
+    0 0 0 1px var(--flow-in),
+    0 0 18px color-mix(in oklab, var(--flow-in) 40%, transparent);
+}
+.flow-node-out {
+  border-color: var(--flow-out);
+  box-shadow:
+    0 0 0 1px var(--flow-out),
+    0 0 18px color-mix(in oklab, var(--flow-out) 40%, transparent);
+}
+
+.flow-burst {
+  position: absolute;
+  inset: -2px;
+  border-radius: 6px;
+  pointer-events: none;
+  animation: flow-burst 0.9s ease-out forwards;
+}
+.flow-node-in .flow-burst {
+  color: var(--flow-in);
+}
+.flow-node-out .flow-burst {
+  color: var(--flow-out);
+}
+@keyframes flow-burst {
+  from {
+    box-shadow: 0 0 0 0 currentColor;
+    opacity: 0.7;
+  }
+  to {
+    box-shadow: 0 0 0 12px currentColor;
+    opacity: 0;
+  }
+}
+
+.flow-edge-glow {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+  pointer-events: none;
+  animation: flow-fade 1.02s ease-out forwards;
+}
+.flow-edge-glow-in {
+  stroke: var(--flow-in);
+}
+.flow-edge-glow-out {
+  stroke: var(--flow-out);
+}
+@keyframes flow-fade {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.flow-dot-in,
+.flow-dot-out {
+  pointer-events: none;
+  animation: flow-dot 1.02s forwards;
+}
+.flow-dot-in {
+  fill: var(--flow-in);
+  filter: drop-shadow(0 0 4px var(--flow-in));
+}
+.flow-dot-out {
+  fill: var(--flow-out);
+  filter: drop-shadow(0 0 4px var(--flow-out));
+}
+/* 61% ≈ 行程 620ms / 1020ms：到站前全亮，余辉段淡出。 */
+@keyframes flow-dot {
+  0%,
+  61% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* 降级：只保留节点高亮，不做扩散环、提亮与位移（光点由 React 侧不再渲染）。 */
+@media (prefers-reduced-motion: reduce) {
+  .flow-burst,
+  .flow-edge-glow,
+  .flow-dot-in,
+  .flow-dot-out {
+    animation: none;
+  }
+  .flow-burst,
+  .flow-edge-glow {
+    opacity: 0;
+  }
+}
