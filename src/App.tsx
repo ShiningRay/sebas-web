@@ -5,7 +5,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
-import { HashRouter, NavLink, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { HashRouter, NavLink, Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { currentLocale, setLocale } from './i18n'
@@ -19,7 +19,7 @@ import { ApprovalsPage } from './pages/ApprovalsPage'
 import { TodayPage } from './pages/TodayPage'
 import { CommitmentsPage } from './pages/CommitmentsPage'
 import { CalendarPage } from './pages/CalendarPage'
-import { WorkflowsPage, TriggersPage } from './pages/WorkflowsPage'
+import { WorkflowsPage } from './pages/WorkflowsPage'
 import { RunsPage } from './pages/RunsPage'
 import { ForksPage } from './pages/ForksPage'
 import { MemoryPage } from './pages/MemoryPage'
@@ -51,7 +51,6 @@ const NAV_GROUPS: { label: string; items: { to: string; label: string; icon: str
     items: [
       { to: '/workflows', label: '工作流', icon: '⧉' },
       { to: '/runs', label: '运行', icon: '▶' },
-      { to: '/triggers', label: '触发器', icon: '⏱' },
     ],
   },
   {
@@ -142,6 +141,8 @@ function LocaleSwitch() {
 function Layout() {
   const { t } = useTranslation()
   const tokenSet = useTokenFlag()
+  // 绑定画布是工作台面：全宽不限列，其余页面维持 max-w-6xl 阅读列宽
+  const canvasFullBleed = useLocation().pathname.startsWith('/bindings')
 
   useEffect(() => {
     eventFeed.start()
@@ -208,7 +209,7 @@ function Layout() {
               </NavLink>
             ))}
           </div>
-          <main className="mx-auto w-full max-w-6xl p-3">
+          <main className={canvasFullBleed ? 'w-full p-3' : 'mx-auto w-full max-w-6xl p-3'}>
             <Outlet />
           </main>
         </nav>
@@ -240,7 +241,8 @@ function ShellRoutes() {
         <Route path="/memory" element={<MemoryPage />} />
         <Route path="/workflows" element={<WorkflowsPage />} />
         <Route path="/runs" element={<RunsPage />} />
-        <Route path="/triggers" element={<TriggersPage />} />
+        {/* 旧 /triggers 触发器视图已并入工作流页，重定向保旧链接可用 */}
+        <Route path="/triggers" element={<Navigate to="/workflows" replace />} />
         <Route path="/accounts" element={<AccountsPage />} />
         <Route path="/bindings" element={<BindingsPage />} />
         <Route path="/tools" element={<ToolsPage />} />
