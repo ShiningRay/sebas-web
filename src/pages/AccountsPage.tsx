@@ -2,9 +2,19 @@
 // channels.probe / enable / disable / rotate-credential（token）。
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { accountAction, accountsCreate, accountsGet, accountsList, channelsProbe } from '../api/commands'
+import {
+  accountAction,
+  accountsCreate,
+  accountsGet,
+  accountsList,
+  channelsProbe,
+  onboardingBegin,
+  onboardingCancel,
+  onboardingPoll,
+  type OnboardingBeginPayload,
+} from '../api/commands'
 import { Badge, Btn, Empty, ErrorAlert, Loading, Panel, Switch, errorText } from '../components/ui'
 
 // health 取值域见 accounts_admin.cr：online/offline/degraded/disabled/unbound。
@@ -19,36 +29,117 @@ const HEALTH_TONES: Record<string, 'ok' | 'warn' | 'error' | 'muted'> = {
 }
 
 // 可添加的渠道清单（对齐主仓 src/channels/ 注册面；tui 是本地交互渠道，不入清单）。
-// mode 对齐接入现状：form=accounts.create 已接线（Q4 不接凭据）；qr-preview=扫码
-// onboarding 预览——内核与飞书/企微适配器已落地主仓 M8.7，但 admin HTTP 面未接线
-// （channel-qr-onboarding.md §非目标把 Web 入口列为后续）；disabled=无接入通道。
-const ADDABLE_CHANNELS: Array<{ type: string; mode: 'form' | 'qr-preview' | 'disabled' }> = [
+// mode 对齐接入现状：form=accounts.create 已接线（Q4 不接凭据）；qr=扫码 onboarding
+// 真接线（onboarding.begin/poll/cancel，#867）——会话与 device_code 驻网关，web 只见
+// URL、二维码矩阵与五态回执；disabled=无接入通道。
+const ADDABLE_CHANNELS: Array<{ type: string; mode: 'form' | 'qr' | 'disabled' }> = [
   { type: 'email', mode: 'form' },
-  { type: 'wecom', mode: 'qr-preview' },
-  { type: 'lark', mode: 'qr-preview' },
+  { type: 'wecom', mode: 'qr' },
+  { type: 'lark', mode: 'qr' },
   { type: 'telegram', mode: 'disabled' },
   { type: 'slack', mode: 'disabled' },
 ]
 
-// 扫码接入预览面板（wecom/lark）：流程与凭据形态对齐 channel-qr-onboarding.md
-// §3.1–§3.3（begin→qr_ready→polling→authorized→credential_store→config_commit→
-// probe→done）。按不伪造数据原则：二维码区是占位，不渲染假码、不模拟轮询状态；
-// 后端接线后替换占位块。
-function QrOnboardingPanel({ channel }: { channel: 'wecom' | 'lark' }) {
+// 扫码接入面板（wecom/lark）：onboarding.begin/poll/cancel 真接线（#867）。
+// 流程对齐 channel-qr-onboarding.md §3.1–§3.3：begin 拿 URL 与二维码矩阵 →
+// 按 interval 轮询 → authorized 时后端同步落地并回五态回执 → 刷新账号列表。
+// 会话与 device_code 驻网关内存，凭据不出服务端；unmount 时对在途会话 cancel。
+function QrOnboardingPanel({ channel, onDone }: { channel: 'wecom' | 'lark'; onDone: () => Promise<void> }) {
   const { t } = useTranslation()
+  const [accountId, setAccountId] = useState('')
+  const [agentId, setAgentId] = useState('main')
+  const [attempt, setAttempt] = useState<OnboardingBeginPayload | null>(null)
+  const [receipt, setReceipt] = useState<{ status: string; ok: boolean; message: string; notes: string[] } | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const attemptRef = useRef<string | null>(null)
+  const settledRef = useRef(false)
+
+  const accountIdValid = /^[a-z0-9][a-z0-9_-]{0,63}$/.test(accountId.trim())
+
+  // 轮询：按 begin/interval 建议间隔推进；终态落回执，ok 时刷新账号列表。
+  useEffect(() => {
+    if (!attempt) return
+    let stopped = false
+    let timer: number | undefined
+    const tick = async () => {
+      try {
+        const payload = await onboardingPoll(attempt.attempt_id)
+        if (stopped) return
+        if (payload.status === 'waiting' || payload.status === 'slow_down') {
+          timer = window.setTimeout(tick, (payload.interval ?? attempt.interval) * 1000)
+          return
+        }
+        settledRef.current = true
+        setReceipt({
+          status: payload.status,
+          ok: payload.ok ?? false,
+          message: payload.message ?? '',
+          notes: payload.notes ?? [],
+        })
+        if (payload.ok) await onDone()
+      } catch (e) {
+        if (stopped) return
+        settledRef.current = true
+        setReceipt({ status: 'failed', ok: false, message: errorText(e), notes: [] })
+      }
+    }
+    timer = window.setTimeout(tick, attempt.interval * 1000)
+    return () => {
+      stopped = true
+      if (timer !== undefined) window.clearTimeout(timer)
+      // 在途会话随面板卸载取消（终态/未开始时为 no-op）
+      if (!settledRef.current && attemptRef.current !== null) {
+        void onboardingCancel(attemptRef.current).catch(() => undefined)
+      }
+    }
+  }, [attempt, onDone])
+
+  const start = async () => {
+    setError('')
+    setReceipt(null)
+    settledRef.current = false
+    setBusy(true)
+    try {
+      const began = await onboardingBegin({
+        channel,
+        account_id: accountId.trim(),
+        agent_id: agentId.trim() === 'main' ? undefined : agentId.trim(),
+      })
+      attemptRef.current = began.attempt_id
+      setAttempt(began)
+    } catch (e) {
+      setError(errorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const reset = () => {
+    setAttempt(null)
+    setReceipt(null)
+    setError('')
+    settledRef.current = false
+    attemptRef.current = null
+  }
+
   const steps = [t('扫码授权'), t('自动获取凭据'), t('写入 vault 与账号配置'), t('探测连接')]
+  const active = attempt !== null && receipt === null
   return (
     <div className="space-y-2">
-      <p className="rounded border border-amber-900/60 bg-amber-950/40 px-2 py-1.5 text-[11px] text-amber-300/90">
-        {t('提案预览：Web 扫码入口待后端接线；CLI 已可用——sebas setup 渠道步骤选「扫码创建」。')}
-      </p>
       <div className="flex flex-wrap items-start gap-3">
-        <div
-          aria-hidden
-          className="flex size-24 shrink-0 items-center justify-center rounded border border-dashed border-neutral-700 bg-neutral-950 p-2 text-center text-[10px] leading-tight text-neutral-600"
-        >
-          {t('二维码待服务端下发')}
-        </div>
+        {attempt ? (
+          <div className="rounded border border-neutral-700 bg-white p-1.5">
+            <QrSvg matrix={attempt.qr_matrix} />
+          </div>
+        ) : (
+          <div
+            aria-hidden
+            className="flex size-24 shrink-0 items-center justify-center rounded border border-dashed border-neutral-700 bg-neutral-950 p-2 text-center text-[10px] leading-tight text-neutral-600"
+          >
+            {t('填写账号信息后开始扫码')}
+          </div>
+        )}
         <div className="min-w-0 flex-1 space-y-2">
           <ol className="space-y-1">
             {steps.map((step, index) => (
@@ -67,7 +158,84 @@ function QrOnboardingPanel({ channel }: { channel: 'wecom' | 'lark' }) {
           </p>
         </div>
       </div>
+
+      {!attempt && (
+        <div className="space-y-1.5">
+          <input
+            value={accountId}
+            placeholder={t('账号 ID（如 lark-main），小写字母/数字/连字符')}
+            onChange={(event) => setAccountId(event.target.value)}
+            className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
+          />
+          <input
+            value={agentId}
+            placeholder={t('目标智能体 ID（缺省 main）')}
+            onChange={(event) => setAgentId(event.target.value)}
+            className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-xs text-neutral-100"
+          />
+          {error && <ErrorAlert>{error}</ErrorAlert>}
+          <Btn tone="primary" disabled={!accountIdValid || busy} onClick={() => void start()}>
+            {busy ? t('提交中…') : t('生成二维码并开始扫码')}
+          </Btn>
+          <p className="text-[11px] text-neutral-500">
+            {t('扫码会话与凭据驻网关内存；web 只拿链接与回执，凭据本体不出服务端。')}
+          </p>
+        </div>
+      )}
+
+      {attempt && active && (
+        <div className="space-y-1.5">
+          <p className="text-xs text-neutral-300">
+            {t('等待扫码授权…')}{' '}
+            <a href={attempt.verification_url} target="_blank" rel="noreferrer" className="text-[11px] text-blue-400 underline">
+              {t('或在本机浏览器打开授权页')}
+            </a>
+          </p>
+          <Btn tone="ghost" onClick={reset}>
+            {t('取消本次扫码')}
+          </Btn>
+        </div>
+      )}
+
+      {receipt && (
+        <div className="space-y-1.5">
+          <p className={`text-xs ${receipt.ok ? 'text-emerald-400' : 'text-red-400'}`}>
+            {receipt.ok ? t('接入完成') : t('接入未完成')}：{t(receipt.status)}
+            {receipt.message !== '' && <span className="text-neutral-400"> — {receipt.message}</span>}
+          </p>
+          {receipt.notes.length > 0 && (
+            <ul className="space-y-0.5">
+              {receipt.notes.map((note) => (
+                <li key={note} className="text-[11px] text-neutral-400">· {note}</li>
+              ))}
+            </ul>
+          )}
+          {receipt.ok && (
+            <p className="text-[11px] text-neutral-500">{t('账号已写入配置并热生效；凭据存 vault 不回显。')}</p>
+          )}
+          <Btn tone="ghost" onClick={reset}>
+            {t('重新开始')}
+          </Btn>
+        </div>
+      )}
     </div>
+  )
+}
+
+// 二维码渲染：begin 下发的 01 行矩阵画成 SVG（静区 4 模块自加）；URL 才是
+// 规范事实，矩阵只是渲染辅助。
+function QrSvg({ matrix }: { matrix: string[] }) {
+  const quiet = 4
+  const total = matrix.length + quiet * 2
+  return (
+    <svg viewBox={`0 0 ${total} ${total}`} className="block size-full" shapeRendering="crispEdges" role="img" aria-label="QR code">
+      <rect width={total} height={total} fill="#ffffff" />
+      {matrix.flatMap((row, r) =>
+        [...row].map((ch, c) =>
+          ch === '1' ? <rect key={`${r}-${c}`} x={c + quiet} y={r + quiet} width={1} height={1} fill="#000000" /> : null,
+        ),
+      )}
+    </svg>
   )
 }
 
@@ -240,15 +408,15 @@ export function AccountsPage() {
                       <span className="text-[10px]">
                         {channel.mode === 'form'
                           ? t('可创建')
-                          : channel.mode === 'qr-preview'
-                            ? t('扫码接入 · 预览')
+                          : channel.mode === 'qr'
+                            ? t('扫码接入')
                             : t('暂不支持创建')}
                       </span>
                     </button>
                   ))}
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  {t('企业微信/飞书为扫码预览，待后端接线后可实际创建；置灰渠道暂无接入通道。')}
+                  {t('企业微信/飞书经扫码创建（需本机 gateway 在跑）；置灰渠道暂无接入通道。')}
                 </p>
               </>
             ) : (
@@ -323,7 +491,12 @@ export function AccountsPage() {
                     </>
                   )
                 )}
-                {(formChannel === 'wecom' || formChannel === 'lark') && <QrOnboardingPanel channel={formChannel} />}
+                {(formChannel === 'wecom' || formChannel === 'lark') && (
+                  <QrOnboardingPanel
+                    channel={formChannel}
+                    onDone={() => queryClient.invalidateQueries({ queryKey: ['accounts'] })}
+                  />
+                )}
               </>
             )}
           </div>

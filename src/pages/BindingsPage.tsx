@@ -4,6 +4,7 @@
 // Agent 状态徽标由 sessions.list 按契约 §3.2 四档聚合派生（agent_roster 同口径），
 // 画布上无边（不画示意线）；待提案接线后在同一画布渲染真实绑定关系。
 // 节点可拖拽、画布可缩放平移；初始两列定位（渠道左列 / 智能体右列）。
+// 画布撑满视口（2026-12-17 用户裁决）：App.tsx 对 /bindings 全宽不限列，页内 flex 链吃满剩余高度。
 
 import {
   Background,
@@ -242,8 +243,10 @@ export function BindingsPage() {
   const [connectError, setConnectError] = useState('')
 
   return (
-    <div className="space-y-3">
-      <Panel title={t('概览')}>
+    // 画布撑满视口：页高 = 视口 − 顶栏(45px)；卡片与内容区沿 flex 链吃满，画布占余量
+    // （宽度侧 App.tsx 对 /bindings 去 max-w 限列；异常条出现时画布自动收让不溢出）
+    <div className="flex h-[calc(100dvh-45px)] min-h-[480px] flex-col gap-3">
+      <Panel title={t('概览')} className="min-h-0 flex-1" contentClassName="flex min-h-0 flex-1 flex-col">
         <p className="mb-2 text-[11px] text-neutral-500">
           {t('从渠道节点拖到智能体节点即创建绑定（channel/account → agent），落盘即时生效；选中连线按 Delete 删除。')}
         </p>
@@ -255,7 +258,7 @@ export function BindingsPage() {
         {connectError && <ErrorAlert>{connectError}</ErrorAlert>}
         {(accounts.isLoading || agents.isLoading || bindings.isLoading) && <Loading />}
         {/* xyflow v13 无 colorMode prop：主题跟随容器 color-scheme，全暗色即可 */}
-        <div className="h-[420px] rounded border border-neutral-800/70" style={{ colorScheme: 'dark' }}>
+        <div className="min-h-0 flex-1 rounded border border-neutral-800/70" style={{ colorScheme: 'dark' }}>
           <ReactFlow
             nodes={nodes}
             onNodesChange={onNodesChange}

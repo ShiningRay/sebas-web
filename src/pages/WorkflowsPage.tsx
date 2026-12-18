@@ -1,6 +1,8 @@
 // 工作流视图：workflows.list（含 directory.skipped：目录里有但没装载的文件 +
 // 原因，运维能看「我加的 workflow 为什么没生效」）+ create/update/delete/enable
 // 写命令（source 为 DSL 全文，update 带 if_revision 乐观并发）。
+// 2026-12-18 用户裁决：触发器只是工作流的一个切面，原 /triggers 只读派生视图
+// 并入本页（行内补 trigger.source，路由重定向 /triggers → /workflows）。
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -123,6 +125,7 @@ export function WorkflowsPage() {
                 <strong className="text-sm text-neutral-100">{entry.id}</strong>
                 <Badge tone={entry.enabled ? 'ok' : 'muted'}>{entry.enabled ? 'enabled' : 'disabled'}</Badge>
                 <TriggerBadge entry={entry} />
+                {entry.trigger.source && <code className="text-[11px] text-neutral-500">{entry.trigger.source}</code>}
                 <span className="text-[11px] text-neutral-500">{entry.actions_count} actions · rev {entry.revision?.slice(0, 8) ?? '—'}</span>
                 <span className="ml-auto flex items-center gap-1.5">
                   <Btn tone="ghost" onClick={() => startEdit(entry)}>{t('编辑')}</Btn>
@@ -147,6 +150,7 @@ export function WorkflowsPage() {
             </li>
           ))}
         </ul>
+        <p className="mt-2 text-[11px] text-neutral-500">{t('触发器经工作流 DSL 定义')}</p>
         {skipped.length > 0 && (
           <div className="mt-3 rounded border border-amber-900 bg-amber-950/40 px-2.5 py-2">
             <h3 className="text-xs font-medium text-amber-300">{t('目录中未装载（{{n}}）', { n: skipped.length })}</h3>
@@ -211,30 +215,4 @@ export function WorkflowsPage() {
   )
 }
 
-// 触发器视图：从 workflows.list 派生（workflow.trigger 是唯一已接线来源）。
-export function TriggersPage() {
-  const { t } = useTranslation()
-  const query = useQuery({ queryKey: ['workflows'], queryFn: workflowsList })
-  const workflows = query.data?.workflows ?? []
-
-  return (
-    <Panel title={t('触发器（从工作流派生 · {{n}}）', { n: workflows.length })}>
-      {query.isLoading && <Loading />}
-      {query.isError && <ErrorAlert>{errorText(query.error)}</ErrorAlert>}
-      {query.data && workflows.length === 0 && <Empty>{t('没有已装载的工作流触发器')}</Empty>}
-      <ul className="space-y-1.5">
-        {workflows.map((entry) => (
-          <li key={entry.id} className="flex flex-wrap items-center gap-2 rounded border border-neutral-800 bg-neutral-900 px-2.5 py-2">
-            <TriggerBadge entry={entry} />
-            <strong className="text-sm text-neutral-100">{entry.id}</strong>
-            {entry.trigger.source && <code className="text-[11px] text-neutral-500">{entry.trigger.source}</code>}
-            <span className="ml-auto text-[11px] text-neutral-500">{entry.enabled ? t('启用中') : t('已停用')}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="mt-2 text-[11px] text-neutral-500">
-        {t('触发器由 workflow DSL 定义（cron / event / webhook / account），经 workflows.list 只读派生； 修改触发器即编辑对应工作流源文。')}
-      </p>
-    </Panel>
-  )
-}
+// 触发器视图已并入工作流页（2026-12-18）：/triggers 路由重定向 /workflows。
