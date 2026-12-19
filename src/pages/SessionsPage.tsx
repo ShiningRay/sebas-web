@@ -18,6 +18,7 @@ import {
   submissionView,
 } from '../lib/semantics'
 import { eventFeed } from '../lib/sse'
+import { relativeTime, sessionLabel, sessionMeta } from '../lib/sessionLabel'
 import { Badge, Btn, Empty, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
 
 const PAGE_SIZE = 200
@@ -35,7 +36,7 @@ function ChatAvatar({ agent, name }: { agent?: import('../api/types').AgentEntry
 }
 
 export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; agent?: import('../api/types').AgentEntry | null } = {}) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const listQuery = useQuery({ queryKey: ['sessions', agentFilter ?? null], queryFn: () => sessionsList(undefined, agentFilter) })
   const entries = listQuery.data?.entries ?? []
@@ -143,11 +144,20 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
           <ul className="space-y-1">
             {items.map((entry) => {
               const active = selected?.key === entry.session_key
+              // 标题走派生标签（后端暴露标题字段后在此优先取用，见 lib/sessionLabel），
+              // 原始键降为悬浮提示，运营检索仍可取。智能体详情页内不回显 agent 段。
+              const label = sessionLabel(entry.session_key, t)
+              const meta = sessionMeta(entry, label, {
+                agent: !agentFilter,
+                time: relativeTime(entry.last_active_at, i18n.language),
+                status: entry.status ? t(entry.status) : '',
+              })
               return (
                 <li key={entry.session_key}>
                   <button
                     type="button"
                     aria-selected={active}
+                    title={entry.session_key}
                     onClick={() => selectSession(entry)}
                     className={`w-full rounded border px-2 py-1.5 text-left transition-colors ${
                       active
@@ -155,9 +165,9 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
                         : 'border-neutral-800 bg-neutral-900 hover:bg-neutral-800'
                     }`}
                   >
-                    <span className="block truncate text-xs text-neutral-100">{entry.session_key}</span>
-                    <span className="block text-[11px] text-neutral-500">
-                      {[entry.agent_id, entry.kind, entry.status].filter(Boolean).join(' · ')}
+                    <span className="block truncate text-xs text-neutral-100">{label.title}</span>
+                    <span className="block truncate text-[11px] text-neutral-500" title={entry.last_active_at}>
+                      {meta.join(' · ')}
                     </span>
                   </button>
                 </li>
@@ -214,7 +224,13 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
         {selected ? (
           <>
             <Panel
-              title={<span className="break-all">{selected.key}</span>}
+              // 面板标题：人读标签在上、原始键等宽小字在下——键仍是可取用的权威标识。
+              title={
+                <div className="min-w-0 break-words leading-normal" title={selected.key}>
+                  <div>{sessionLabel(selected.key, t).title}</div>
+                  <code className="block break-all font-mono text-[11px] font-normal text-neutral-500">{selected.key}</code>
+                </div>
+              }
               actions={
                 <div className="flex items-center gap-1.5">
                   {selected.archived && <Badge tone="warn">{t('归档只读 · 整份回放')}</Badge>}

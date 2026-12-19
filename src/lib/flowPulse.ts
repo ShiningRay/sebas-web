@@ -11,6 +11,7 @@
 // 无事件；非会话轮的 message.send 不触发；重启重放会再触发一次入站动画。
 // 本文件不引运行时依赖，可脱离浏览器直接核对映射与时序。
 
+import { parseSessionKey } from './sessionLabel'
 import type { WireEvent } from './sse'
 
 export type FlowDir = 'in' | 'out'
@@ -26,17 +27,14 @@ export interface SessionRef {
 }
 
 // 会话键 agent:<agent>:<account>:<channel_type>:<peer>（主仓 Agents.session_key）。
-// agent/account/peer 理论上可含冒号，故只信首段与末两段的定界，中间归 account；
-// 段数不足或前缀不对（协作、hook、工作流会话键形状不同）一律不匹配。
+// 解析交给 lib/sessionLabel 的 parseSessionKey（与后端严格五段同口径），只认渠道会话；
+// 内部来源（协作、子任务、Webhook）与形状不同的键（分身成员 7 段、编排引擎 4 段）
+// 一律不匹配。
 export function splitSessionKey(sessionKey: string): SessionRef | null {
-  const parts = sessionKey.split(':')
-  if (parts.length < 5 || parts[0] !== 'agent') return null
-  const agent = parts[1]
-  const account = parts.slice(2, -2).join(':')
-  const channel = parts[parts.length - 2]
-  const peer = parts[parts.length - 1]
-  if (!agent || !account || !channel || !peer) return null
-  return { agent, account, channel, peer }
+  const parsed = parseSessionKey(sessionKey)
+  if (parsed.kind !== 'channel') return null
+  const agent = sessionKey.split(':')[1]
+  return agent ? { agent, account: parsed.account, channel: parsed.channel, peer: parsed.peer } : null
 }
 
 export interface TranscriptFlow {

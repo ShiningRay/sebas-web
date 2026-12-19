@@ -83,15 +83,29 @@ export async function api<T = unknown>(path: string, options: ApiOptions = {}): 
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (token) headers.Authorization = `Bearer ${token}`
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
-  const response = await fetch(url, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body !== undefined ? JSON.stringify(options.body) : null,
-    // 30s 上限：后端停止/代理挂起时 fetch 永不落地，react-query 会永远停在
-    // isLoading（挂起的 promise 不触发 retry，refetchOnWindowFocus 又是关的）。
-    // SSE 事件流走 lib/sse 自己的 fetch，不经此处。
-    signal: AbortSignal.timeout(30_000),
-  })
+  let response: Response
+  try {
+    response = await fetch(url, {
+      method: options.method ?? 'GET',
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : null,
+      // 30s 上限：后端停止/代理挂起时 fetch 永不落地，react-query 会永远停在
+      // isLoading（挂起的 promise 不触发 retry，refetchOnWindowFocus 又是关的）。
+      // SSE 事件流走 lib/sse 自己的 fetch，不经此处。
+      signal: AbortSignal.timeout(30_000),
+    })
+  } catch (error) {
+    // fetch 层异常归一：30s 无响应（网关停机/假死/代理挂起）的浏览器原文是
+    // TimeoutError "signal timed out"，对用户无信息量；连接层拒绝是 TypeError。
+    // 都转成可读文案（errorText 走 payload.error），原文不回显。
+    if (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      throw new ApiError(504, { error: '请求超时（30 秒无响应）：网关可能未运行、正在重启或已假死，确认 gateway 后重试' })
+    }
+    if (error instanceof TypeError) {
+      throw new ApiError(502, { error: '网络错误：无法连接网关（可能未运行），请确认 gateway 后重试' })
+    }
+    throw error
+  }
   const text = await response.text()
   let payload: unknown = null
   try {
