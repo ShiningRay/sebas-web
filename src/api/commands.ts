@@ -43,6 +43,7 @@ export interface AgentCreateInput {
   model?: string
   tags?: string[]
   persona_patch?: string
+  avatar?: string
 }
 
 export function agentsCreate(input: AgentCreateInput) {
@@ -51,7 +52,7 @@ export function agentsCreate(input: AgentCreateInput) {
 
 export interface AgentUpdateInput {
   agent_id: string
-  patch: Partial<Pick<AgentEntry, 'display_name' | 'model' | 'tags'> & { persona_file: string }>
+  patch: Partial<Pick<AgentEntry, 'display_name' | 'model' | 'tags' | 'avatar'> & { persona_file: string }>
 }
 
 export function agentsUpdate(input: AgentUpdateInput) {

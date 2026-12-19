@@ -197,7 +197,7 @@ export class SubmissionTracker {
 // ---- Agent 编辑语义（M9.1-WP6 口径）----
 
 // 编辑补丁只收显式改动字段；agent_id 进补丁即拒（服务端 AgentAdmin 同样拒绝）。
-export const AGENT_EDIT_FIELDS = ['display_name', 'model', 'tags', 'persona_file', 'category']
+export const AGENT_EDIT_FIELDS = ['display_name', 'model', 'tags', 'persona_file', 'category', 'avatar']
 
 // model 目录按 "provider/model" 的 provider 段分组；无斜杠的归入「其它」。
 export function modelGroupsOf(models: string[]): { provider: string; models: string[] }[] {
@@ -215,12 +215,12 @@ export function modelGroupsOf(models: string[]): { provider: string; models: str
     .sort((a, b) => a.provider.localeCompare(b.provider))
 }
 
-export type AgentPatch = Partial<Pick<AgentEntry, 'display_name' | 'model' | 'tags' | 'category'> & { persona_file: string }>
+export type AgentPatch = Partial<Pick<AgentEntry, 'display_name' | 'model' | 'tags' | 'category' | 'avatar'> & { persona_file: string }>
 
 // 前置补丁构造：只收显式改动；agent_id 不一致直接报错，不发请求。
 export function agentPatchOf(
   original: AgentEntry,
-  form: { agent_id?: string; display_name?: string; model?: string; tags?: string; persona_file?: string; category?: string },
+  form: { agent_id?: string; display_name?: string; model?: string; tags?: string; persona_file?: string; category?: string; avatar?: string },
 ): { patch: AgentPatch } | { error: string } {
   if (String(form.agent_id ?? '') !== String(original.id ?? '')) {
     return { error: 'agent_id 不可修改；需要新身份请用新建 Agent' }
@@ -237,6 +237,12 @@ export function agentPatchOf(
     const next = form.category.trim()
     const before = original.category ?? ''
     if (next !== before) patch.category = next === '' ? null : next
+  }
+  if (form.avatar !== undefined) {
+    // 空串 = 清除头像（后端落 null）；非法值交给服务端 Config::Avatar 校验回显。
+    const next = form.avatar.trim()
+    const before = original.avatar ?? ''
+    if (next !== before) patch.avatar = next === '' ? null : next
   }
   if (form.tags !== undefined) {
     const next = String(form.tags).split(',').map((tag) => tag.trim()).filter(Boolean)

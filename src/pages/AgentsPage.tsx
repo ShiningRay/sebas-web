@@ -2,7 +2,7 @@
 // - 列表按前端派生分类树分组；avatar 按 kind 渲染；persona/skills 显式「未暴露」。
 // - 编辑只收 display_name / model / tags / persona_file 四字段；agent_id 不可改
 //   （前端 agentPatch 拦一次，服务端 AgentAdmin 再拒一次）。
-// - 新建走模板（templates.list）；model 选项按 provider 分组 + 自定义输入。
+// - 新建模板可选（不选＝后端从零建档）；model 选项按 provider 分组 + 自定义输入。
 
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -46,9 +46,10 @@ interface FormState {
   model: string
   tags: string
   persona_file: string
+  avatar: string
 }
 
-const EMPTY_FORM: FormState = { agent_id: '', template: '', display_name: '', category: '', model: '', tags: '', persona_file: '' }
+const EMPTY_FORM: FormState = { agent_id: '', template: '', display_name: '', category: '', model: '', tags: '', persona_file: '', avatar: '' }
 
 export function AgentsPage() {
   const navigate = useNavigate()
@@ -82,8 +83,8 @@ export function AgentsPage() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (editingId === null) {
-        if (form.agent_id.trim() === '' || form.template === '') {
-          throw new Error(t('agent_id 与模板都必填'))
+        if (form.agent_id.trim() === '') {
+          throw new Error(t('agent_id 必填'))
         }
         const body: AgentCreateInput = {
           agent_id: form.agent_id.trim(),
@@ -92,6 +93,7 @@ export function AgentsPage() {
         if (form.display_name !== '') body.display_name = form.display_name.trim()
         if (form.model !== '') body.model = form.model.trim()
         if (form.tags.trim() !== '') body.tags = form.tags.split(',').map((tag) => tag.trim()).filter(Boolean)
+        if (form.avatar.trim() !== '') body.avatar = form.avatar.trim()
         return agentsCreate(body)
       }
       const original = agents.find((agent) => agent.id === editingId)
@@ -121,6 +123,7 @@ export function AgentsPage() {
       category: agent.category ?? '',
       model: agent.model ?? '',
       tags: (agent.tags ?? []).join(', '),
+      avatar: agent.avatar ?? '',
     })
     setFormError('')
     setFormOpen(true)
@@ -151,26 +154,46 @@ export function AgentsPage() {
               <h3 className="mb-1.5 text-xs font-medium text-neutral-400">{group.category}</h3>
               <ul className="space-y-1.5">
                 {group.agents.map((agent) => (
-                  <li
-                    key={agent.id}
-                    className="rounded border border-neutral-800 bg-neutral-900 px-2.5 py-2"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Avatar agent={agent} />
-                      <strong className="min-w-0 flex-1 truncate text-sm text-neutral-100">
-                        {agent.display_name || agent.id}
-                      </strong>
-                      <code className="shrink-0 text-[11px] text-neutral-500">{agent.model}</code>
-                      <Btn tone="ghost" onClick={() => navigate(`/agents/${agent.id}`)}>{t('详情')}</Btn>
-                      <Btn tone="ghost" onClick={() => startEdit(agent)}>{t('编辑')}</Btn>
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1">
-                      <FieldTag value={agent.persona} />
-                      <FieldTag value={agent.skills} />
-                      {(agent.tags ?? []).map((tag) => (
-                        <Badge key={tag}>{tag}</Badge>
-                      ))}
-                    </div>
+                  <li key={agent.id}>
+                    {/* 整行可点进详情（同 RunsPage 行按钮惯法）；动作按钮 stopPropagation 不触发行导航 */}
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/agents/${agent.id}`)}
+                      className="flex w-full flex-col rounded border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-left transition-colors hover:bg-neutral-800"
+                    >
+                      <div className="flex w-full items-center gap-2">
+                        <Avatar agent={agent} />
+                        <strong className="min-w-0 flex-1 truncate text-sm text-neutral-100">
+                          {agent.display_name || agent.id}
+                        </strong>
+                        <code className="shrink-0 text-[11px] text-neutral-500">{agent.model}</code>
+                        <Btn
+                          tone="ghost"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            navigate(`/agents/${agent.id}`)
+                          }}
+                        >
+                          {t('详情')}
+                        </Btn>
+                        <Btn
+                          tone="ghost"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            startEdit(agent)
+                          }}
+                        >
+                          {t('编辑')}
+                        </Btn>
+                      </div>
+                      <div className="mt-1 flex w-full flex-wrap items-center gap-1">
+                        <FieldTag value={agent.persona} />
+                        <FieldTag value={agent.skills} />
+                        {(agent.tags ?? []).map((tag) => (
+                          <Badge key={tag}>{tag}</Badge>
+                        ))}
+                      </div>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -220,7 +243,7 @@ export function AgentsPage() {
               onChange={(event) => setForm({ ...form, template: event.target.value })}
               className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-neutral-100 disabled:opacity-50"
             >
-              <option value="">{t('（选择模板）')}</option>
+              <option value="">{isCreating ? t('（不选＝从零新建）') : t('（不可改）')}</option>
               {(templatesQuery.data?.templates ?? []).map((id) => (
                 <option key={id} value={id}>{id}</option>
               ))}
@@ -235,6 +258,15 @@ export function AgentsPage() {
             />
           </label>
           <label className="block text-xs text-neutral-400">
+            {t('头像')}
+            <input
+              value={form.avatar}
+              placeholder={t('emoji 或 https://…')}
+              onChange={(event) => setForm({ ...form, avatar: event.target.value })}
+              className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-neutral-100"
+            />
+          </label>
+          <label className="block text-xs text-neutral-400">
             {t('model')}
             <select
               value={modelCustom ? '__custom__' : form.model}
@@ -245,7 +277,7 @@ export function AgentsPage() {
               }}
               className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-neutral-100"
             >
-              <option value="">{t('（沿用模板）')}</option>
+              <option value="">{t('（默认沿用模板或 main）')}</option>
               <option value="__custom__">{t('自定义…')}</option>
               {modelOptions.map((group) => (
                 <optgroup key={group.provider} label={group.provider}>
