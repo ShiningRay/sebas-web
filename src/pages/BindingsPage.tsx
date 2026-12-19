@@ -208,10 +208,15 @@ export function BindingsPage() {
   }, [initialNodes, setNodes])
 
   // 绑定连线（渠道账号 → Agent）：edge id 带 binding index，data 存三元组供删边。
+  // source 须 channel+account 双条件定位：不同渠道可有同 id 账号（如 lark 与
+  // wecom 各一个 qr-scan-e2e），只按 accountId 会把边画到别家渠道的节点上，
+  // 用户在该渠道节点看不到线、重连即撞 409。account 为 * 的通配绑定连该渠道
+  // 第一个账号节点（bindings.list 恒返回字符串账号，* 即不限账号）。
   const initialEdges = useMemo<BindingEdge[]>(
     () =>
       (bindings.data?.bindings ?? []).map((binding) => {
-        const source = initialNodes.find((node) => node.id.startsWith('channel:') && 'accountId' in node.data && node.data.accountId === binding.account)
+        const onChannel = (node: BindingNode) => node.id.startsWith('channel:') && 'channel' in node.data && node.data.channel === binding.channel
+        const source = binding.account === '*' ? initialNodes.find(onChannel) : initialNodes.find((node) => onChannel(node) && 'accountId' in node.data && node.data.accountId === binding.account)
         return {
           id: `binding:${binding.index}`,
           source: source?.id ?? '',
