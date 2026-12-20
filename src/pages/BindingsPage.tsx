@@ -164,7 +164,7 @@ function TriggerCard({ data, selected }: NodeProps<BindingNode>) {
   return (
     <div
       title={`${d.workflowId} · ${d.trigger}${label ? ` · ${label}` : ''}`}
-      className={`relative w-[200px] rounded border bg-neutral-900 px-2.5 py-2 ${selected ? 'border-emerald-500 ring-1 ring-emerald-500/50' : 'border-neutral-800'} ${d.enabled ? '' : 'opacity-50'}`}
+      className={`relative w-[200px] rounded border bg-neutral-900 px-2.5 py-2 ${selected ? 'border-emerald-500 ring-1 ring-emerald-500/50' : 'border-neutral-800'}`}
     >
       {/* 触发器是 workflows.list 的只读派生：只有 source 句柄（→ 智能体），
           且 isValidConnection 限定渠道→智能体，触发器节点不可拖线创建绑定 */}
@@ -175,11 +175,10 @@ function TriggerCard({ data, selected }: NodeProps<BindingNode>) {
           <span className="block truncate text-xs text-neutral-100">{d.workflowId}</span>
           <code className="block truncate text-[10px] text-neutral-500">{t(d.trigger)} · {label}</code>
         </span>
-        {!d.enabled && (
-          <span className="inline-flex shrink-0 items-center rounded border border-neutral-700 bg-neutral-800 px-1.5 py-0.5 text-[10px] leading-none text-neutral-400">
-            {t('已停用')}
-          </span>
-        )}
+        {/* 启停态双态常显（与渠道 health / Agent 状态徽标同一套视觉档位） */}
+        <span className={`inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] leading-none ${d.enabled ? 'border-emerald-800 bg-emerald-900/60 text-emerald-300' : 'border-neutral-700 bg-neutral-800 text-neutral-400'}`}>
+          {d.enabled ? t('已启用') : t('已停用')}
+        </span>
       </div>
       <span className="sr-only">{t('触发器')}</span>
     </div>
