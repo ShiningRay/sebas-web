@@ -92,6 +92,8 @@ export interface WorkflowEntry {
   trigger: WorkflowTrigger
   actions_count: number
   revision: string | null
+  /** 执行身份（DSL agent 字段，#740 视图暂未暴露）：缺省 main；后端暴露后自动生效 */
+  agent?: string | null
 }
 
 export interface WorkflowsListPayload {
