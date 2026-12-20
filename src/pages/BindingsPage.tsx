@@ -29,6 +29,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { accountsList, agentsList, bindingsCreate, bindingsList, bindingsRemove, sessionsList, workflowsList } from '../api/commands'
 import type { AccountEntry, AgentEntry, SessionEntry, WorkflowEntry } from '../api/types'
 import { ErrorAlert, Loading, Panel, errorText } from '../components/ui'
+import { AgentAvatar } from '../components/AgentAvatar'
 import { applyTranscriptFlow, applyTriggerFlow, type NodePulse } from '../lib/flowPulse'
 import { eventFeed } from '../lib/sse'
 import { FlowEdge, type BindingEdge, type BindingEdgeData } from './BindingsFlow'
@@ -96,7 +97,7 @@ export function agentStatusFor(agentId: string, entries: SessionEntry[], now: nu
 }
 
 type ChannelNodeData = { channel: string; accountId: string; address: string; health: string }
-type AgentNodeData = { agentId: string; letter: string; avatar: string | null; status: string }
+type AgentNodeData = { agentId: string; letter: string; avatar: string | null; avatar_kind: 'emoji' | 'url' | null; status: string }
 type TriggerNodeData = { workflowId: string; trigger: string; label: string; enabled: boolean }
 type BindingNode = Node<ChannelNodeData | AgentNodeData | TriggerNodeData>
 
@@ -142,11 +143,7 @@ function AgentCard({ id, data, selected }: NodeProps<BindingNode>) {
       {pulse && <span key={pulse.seq} aria-hidden className="flow-burst" />}
       <Handle type="target" position={Position.Left} className="!h-2 !w-2 !border-neutral-600 !bg-neutral-700" />
       <div className="flex items-center gap-2">
-        {d.avatar ? (
-          <img src={d.avatar} alt={`${d.agentId} avatar`} loading="lazy" className="h-7 w-7 rounded-full border border-neutral-700 object-cover" />
-        ) : (
-          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-neutral-800 text-xs text-neutral-400">{d.letter}</span>
-        )}
+        <AgentAvatar agent={{ id: d.agentId, display_name: d.agentId, avatar: d.avatar, avatar_kind: d.avatar_kind } as import('../api/types').AgentEntry} size={28} />
         <span className="min-w-0 flex-1 truncate text-xs text-neutral-100">{d.agentId}</span>
         <span className={`inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[10px] leading-none ${STATUS_BADGE_TONES[d.status] ?? STATUS_BADGE_TONES.empty}`}>
           {t(d.status)}
@@ -230,7 +227,8 @@ function buildNodes(accounts: AccountEntry[], agents: AgentEntry[], workflows: W
     data: {
       agentId: String(agent.id),
       letter: (agent.display_name || agent.id || '·').slice(0, 1).toUpperCase(),
-      avatar: typeof agent.avatar === 'string' && agent.avatar_kind === 'url' ? agent.avatar : null,
+      avatar: agent.avatar ?? null,
+      avatar_kind: agent.avatar_kind,
       status: agentStatusFor(String(agent.id), sessionEntries, now),
     },
   }))

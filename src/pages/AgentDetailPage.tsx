@@ -11,10 +11,12 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useMemo, useState } from 'react'
 import type { AgentEntry } from '../api/types'
-import { agentsList, agentsUpdate, modelsList, providersList } from '../api/commands'
+import { agentsList, agentsUpdate, modelsList, providersList, toolsList } from '../api/commands'
 import { AGENT_EDIT_FIELDS, agentPatchOf } from '../lib/semantics'
 import { TagInput } from '../components/TagInput'
 import { Badge, Btn, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
+import { ToolPicker } from '../components/ToolPicker'
+import { AgentAvatar } from '../components/AgentAvatar'
 import { ApprovalsPage } from './ApprovalsPage'
 import { ForksPage } from './ForksPage'
 import { MemoryPage } from './MemoryPage'
@@ -30,28 +32,6 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]['key']
 
-// 与 AgentsPage 的 Avatar 同形（小副本；两处共用形态，抽共享待三处以上再提）。
-function Avatar({ agent }: { agent: AgentEntry }) {
-  if (agent.avatar_kind === 'emoji') {
-    return <span className="flex h-7 w-7 items-center justify-center rounded-full bg-neutral-800 text-base">{agent.avatar}</span>
-  }
-  if (agent.avatar_kind === 'url') {
-    return (
-      <img
-        src={String(agent.avatar)}
-        alt={`${agent.id} avatar`}
-        loading="lazy"
-        className="h-7 w-7 rounded-full border border-neutral-700 object-cover"
-      />
-    )
-  }
-  return (
-    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-neutral-800 text-xs text-neutral-400">
-      {(agent.display_name || agent.id || '·').slice(0, 1).toUpperCase()}
-    </span>
-  )
-}
-
 export function AgentDetailPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -63,12 +43,16 @@ export function AgentDetailPage() {
 
   const agentsQuery = useQuery({ queryKey: ['agents'], queryFn: agentsList, retry: false })
   const providersQuery = useQuery({ queryKey: ['providers'], queryFn: providersList, retry: false })
+  const toolsQuery = useQuery({ queryKey: ['tools'], queryFn: () => toolsList(), retry: false })
   const agent = agentsQuery.data?.agents.find((entry) => entry.id === agentId)
 
   // 设置 Tab：编辑表单（display_name/provider→model 两步/tags/persona_file，
   // agents.update）。model 值形态 = `provider/模型名`（provider/model 两步下拉）
   // 或自定义完整串；表单 hooks 全部置于 early return 之前（hooks 顺序规则）。
   const [form, setForm] = useState({ display_name: '', category: '', tags: '', persona_file: '' })
+  // 工具白名单勾选态（ToolPicker）：all = 「全部工具(*)」，selected = 逐项名单。
+  const [toolAll, setToolAll] = useState(false)
+  const [toolSelected, setToolSelected] = useState<string[]>([])
   const [providerChoice, setProviderChoice] = useState('') // provider 名；'__custom__' = 自定义完整 model
   const [draftModel, setDraftModel] = useState('') // provider 模式下的裸模型名（下拉值或自定义输入）
   const [modelCustomInput, setModelCustomInput] = useState(false) // model 下拉的「自定义…」输入框开关
@@ -83,6 +67,10 @@ export function AgentDetailPage() {
       tags: (agent.tags ?? []).join(', '),
       persona_file: '', // 后端未暴露（agents.list 无该字段），编辑态空值起步同 AgentsPage 口径
     })
+    // null = 未设置（缺省全集）与 ["*"] 生效面相同，统一显示为全选态
+    const allow = agent.tools?.allow ?? ['*']
+    setToolAll(allow.includes('*'))
+    setToolSelected(allow.filter((name) => name !== '*'))
     const slash = agent.model.indexOf('/')
     if (slash > 0) {
       setProviderChoice(agent.model.slice(0, slash))
@@ -109,6 +97,7 @@ export function AgentDetailPage() {
         tags: form.tags,
         category: form.category,
         persona_file: form.persona_file,
+        tools_allow: toolAll ? ['*'] : toolSelected,
       })
       if ('error' in built) throw new Error(built.error)
       return agentsUpdate({ agent_id: agentId, patch: built.patch })
@@ -167,7 +156,7 @@ export function AgentDetailPage() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2">
-        <Avatar agent={agent} />
+        <AgentAvatar agent={agent} />
         <strong className="text-sm text-neutral-100">{agent.display_name || agent.id}</strong>
         <code className="text-[11px] text-neutral-500">{String(agent.id)}</code>
         {agent.model && <Badge tone="muted">{String(agent.model)}</Badge>}
@@ -331,6 +320,17 @@ export function AgentDetailPage() {
                   placeholder={t('输入后回车添加')}
                 />
               </label>
+              <div className="block text-xs text-neutral-400">
+                {t('工具白名单')}
+                <ToolPicker
+                  tools={toolsQuery.data?.tools ?? []}
+                  all={toolAll}
+                  selected={toolSelected}
+                  onChange={(all, selected) => { setToolAll(all); setToolSelected(selected) }}
+                  loading={toolsQuery.isLoading}
+                  error={toolsQuery.isError ? toolsQuery.error : undefined}
+                />
+              </div>
               <label className="block text-xs text-neutral-400">
                 persona_file
                 <input
