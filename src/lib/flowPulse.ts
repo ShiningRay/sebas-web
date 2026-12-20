@@ -19,6 +19,11 @@ export type FlowRole = 'user' | 'agent'
 
 export const TRANSCRIPT_EVENT = 'event.transcript.appended'
 
+// 主仓 workflow run 启动事件（SSE 旁路，契约 spec/09 §事件载荷）：cron / webhook
+// 等 run 每次真实启动恰一帧，载荷 {workflow, event_id, session}。概览画布据此在
+// 触发器节点与连线（data.workflowId 匹配）上走同一条脉冲状态机。
+export const WORKFLOW_EVENT = 'event.workflow.started'
+
 export interface SessionRef {
   agent: string
   account: string
@@ -61,6 +66,7 @@ interface NodeLike {
 
 interface EdgeLike {
   id: string
+  target?: string
   data?: unknown
 }
 
@@ -215,5 +221,55 @@ export function applyTranscriptFlow(
   const target = resolveFlowTarget(flow.session, nodes, edges)
   if (!target) return false
   store.flow(target, flow.role)
+  return true
+}
+
+// ---- 触发器激活脉冲（workflow.started）----
+
+export interface TriggerFlow {
+  workflowId: string
+}
+
+export function parseTriggerFlowEvent(event: Pick<WireEvent, 'type' | 'parsed'>): TriggerFlow | null {
+  if (event.type !== WORKFLOW_EVENT) return null
+  const payload = (event.parsed as { payload?: { workflow?: unknown } } | null)?.payload
+  const workflowId = payload?.workflow
+  return typeof workflowId === 'string' && workflowId !== '' ? { workflowId } : null
+}
+
+// 画布目标：触发器节点 + 连线下游的执行智能体。二者缺一即不动画——
+// workflow 未装载或执行智能体不在画布上时本就没有这条链路。
+export interface TriggerTarget {
+  triggerNodeId: string
+  agentNodeId: string
+  edgeIds: string[]
+}
+
+export function resolveTriggerTarget(workflowId: string, nodes: readonly NodeLike[], edges: readonly EdgeLike[]): TriggerTarget | null {
+  const triggerNodeId = `trigger:${workflowId}`
+  if (!nodes.some((node) => node.id === triggerNodeId)) return null
+  // 同一 workflow 的触发器边一起走（当前派生逻辑每 workflow 恰一条）。
+  const edgeIds = edges
+    .filter((edge) => recordOf(edge.data)?.workflowId === workflowId)
+    .map((edge) => edge.id)
+  if (edgeIds.length === 0) return null
+  const agentNodeId = edges.find((edge) => recordOf(edge.data)?.workflowId === workflowId && typeof edge.target === 'string')?.target
+  if (!agentNodeId || !nodes.some((node) => node.id === agentNodeId)) return null
+  return { triggerNodeId, agentNodeId, edgeIds }
+}
+
+// SSE 批次里的一条 workflow.started → 触发器脉冲。复用入站同一条状态机：
+// 触发器节点闪 → 光点正向 → 执行智能体亮并保持（触发也是一种「来活」）。
+export function applyTriggerFlow(
+  event: Pick<WireEvent, 'type' | 'parsed'>,
+  nodes: readonly NodeLike[],
+  edges: readonly EdgeLike[],
+  store: FlowPulseStore = flowPulses,
+): boolean {
+  const flow = parseTriggerFlowEvent(event)
+  if (!flow) return false
+  const target = resolveTriggerTarget(flow.workflowId, nodes, edges)
+  if (!target) return false
+  store.flow({ channelNodeId: target.triggerNodeId, agentNodeId: target.agentNodeId, edgeIds: target.edgeIds }, 'user')
   return true
 }

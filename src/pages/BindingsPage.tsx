@@ -29,7 +29,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { accountsList, agentsList, bindingsCreate, bindingsList, bindingsRemove, sessionsList, workflowsList } from '../api/commands'
 import type { AccountEntry, AgentEntry, SessionEntry, WorkflowEntry } from '../api/types'
 import { ErrorAlert, Loading, Panel, errorText } from '../components/ui'
-import { applyTranscriptFlow, type NodePulse } from '../lib/flowPulse'
+import { applyTranscriptFlow, applyTriggerFlow, type NodePulse } from '../lib/flowPulse'
 import { eventFeed } from '../lib/sse'
 import { FlowEdge, type BindingEdge, type BindingEdgeData } from './BindingsFlow'
 import { useFlowPulse } from './useFlowPulse'
@@ -327,7 +327,10 @@ export function BindingsPage() {
   useEffect(
     () =>
       eventFeed.addBatchListener((events) => {
-        for (const event of events) applyTranscriptFlow(event, canvasRef.current.nodes, canvasRef.current.edges)
+        for (const event of events) {
+          applyTranscriptFlow(event, canvasRef.current.nodes, canvasRef.current.edges)
+          applyTriggerFlow(event, canvasRef.current.nodes, canvasRef.current.edges)
+        }
       }),
     [],
   )
