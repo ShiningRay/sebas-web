@@ -113,6 +113,7 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
     // 切会话即视为「要看最新」：重置贴底态并清未读计数，首次转录到达后滚底。
     setAtBottom(true)
     setFreshCount(0)
+    setBusy(null) // 工作中状态只属于当前选中会话，切走即清
   }
 
   // ---- 滚动语义三件套 ----
@@ -162,13 +163,53 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
   }, [selected, loadTranscript])
 
   // SSE 批次到达 → 对账当前会话（SSE 只作提示，权威仍是查询）。
+  // 同时驱动工作中状态条：batch.started/settled 圈定批次生命周期，
+  // llm.request.started/completed/failed 细化到「正在调用 <provider/model>…」。
+  // 结束事件丢失（断线）由 120s 硬超时兜底回 idle，不长期卡「工作中」。
+  const [busy, setBusy] = useState<{ model: string | null; since: number } | null>(null)
   useEffect(() => {
-    const unsubscribe = eventFeed.addBatchListener(() => {
-      if (selected) void loadTranscript(selected.key, selected.archived, cursorRef.current)
+    const unsubscribe = eventFeed.addBatchListener((events) => {
+      if (selected) {
+        void loadTranscript(selected.key, selected.archived, cursorRef.current)
+        const key = selected.key
+        for (const event of events) {
+          const payload = (event.parsed as { payload?: Record<string, unknown> } | null)?.payload
+          if (String(payload?.session_key ?? '') !== key) continue
+          const now = Date.now()
+          switch (event.type) {
+            case 'event.batch.started':
+              setBusy((current) => current ?? { model: null, since: now })
+              break
+            case 'event.llm.request.started': {
+              const provider = String(payload?.provider ?? '')
+              const model = String(payload?.model ?? '')
+              const label = provider && model ? `${provider}/${model}` : model || null
+              setBusy((current) => (current ? { ...current, model: label } : { model: label, since: now }))
+              break
+            }
+            case 'event.llm.request.completed':
+            case 'event.llm.request.failed':
+              // 多轮工具循环内每轮 completed 只把「调用模型」降回「处理中」，
+              // 状态条保持到批次收口（batch.settled），不逐轮闪灭。
+              setBusy((current) => (current ? { ...current, model: null } : current))
+              break
+            case 'event.batch.settled':
+              setBusy(null)
+              break
+          }
+        }
+      }
       void queryClient.invalidateQueries({ queryKey: ['sessions'] })
     })
     return unsubscribe
   }, [selected, loadTranscript, queryClient])
+
+  // 工作中状态硬超时：结束事件丢失（SSE 断线等）时 120s 后回 idle。
+  useEffect(() => {
+    if (!busy) return
+    const timer = setTimeout(() => setBusy(null), 120_000)
+    return () => clearTimeout(timer)
+  }, [busy])
 
   // 轮询兜底（3s 增量对账）：事件链任何一环失效（SSE 断线、事件未发布、
   // 批次判定失灵）时，选中会话的新消息仍能在秒级出现，不依赖 SSE 完好。
@@ -370,6 +411,14 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
                     </div>
                     )
                   })
+                )}
+                {busy && (
+                  <div className="flex items-center gap-2 py-1.5 pl-1 text-[11px] text-neutral-400" aria-live="polite">
+                    <span aria-hidden className="animate-pulse text-emerald-400">▍</span>
+                    <span>
+                      {busy.model ? t('正在调用 {{model}}…', { model: busy.model }) : t('正在处理…')}
+                    </span>
+                  </div>
                 )}
                 </div>
                 {!atBottom && visible.length > 0 && (
