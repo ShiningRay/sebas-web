@@ -143,6 +143,7 @@ export const en: Record<string, string> = {
   '工具面 · agent {{agent}}': 'Tool surface · agent {{agent}}',
   '已保存 {{id}}': 'Saved {{id}}',
   '已停止': 'stopped',
+  '已启用': 'enabled',
   '已停用': 'disabled',
   '已入 bus': 'in bus',
   '已准入': 'admitted',
