@@ -5,6 +5,7 @@
 // 消息流动画（#5）：订阅 SSE 的 transcript.appended，按会话键找到渠道节点 → 连线 →
 // Agent 节点，入站正向、回复反向（映射与时序在 lib/flowPulse.ts，渲染在 BindingsFlow.tsx）。
 // 节点可拖拽、画布可缩放平移；初始两列定位（渠道左列 / 智能体右列）。
+// 拖过的位置与画布视口（平移+缩放）存 localStorage（lib/canvasLayout.ts，仅本机本浏览器），下次打开恢复。
 // 画布撑满视口（2026-12-17 用户裁决）：App.tsx 对 /bindings 全宽不限列，页内 flex 链吃满剩余高度。
 
 import {
@@ -21,6 +22,8 @@ import {
   type Edge,
   type Node,
   type NodeProps,
+  type OnMoveEnd,
+  type OnNodeDrag,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -29,6 +32,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { accountsList, agentsList, bindingsCreate, bindingsList, bindingsRemove, sessionsList, workflowsList } from '../api/commands'
 import type { AccountEntry, AgentEntry, SessionEntry, WorkflowEntry } from '../api/types'
 import { ErrorAlert, Loading, Panel, errorText } from '../components/ui'
+import { loadNodePositions, loadViewport, saveNodePositions, saveViewport, type NodePositions } from '../lib/canvasLayout'
 import { applyTranscriptFlow, applyTriggerFlow, type NodePulse } from '../lib/flowPulse'
 import { eventFeed } from '../lib/sse'
 import { FlowEdge, type BindingEdge, type BindingEdgeData } from './BindingsFlow'
@@ -259,15 +263,39 @@ export function BindingsPage() {
   const initialNodes = useMemo(() => buildNodes(accountRows, agentRows, workflowRows, sessionEntries), [accountRows, agentRows, workflowRows, sessionEntries])
   // 数据刷新只换节点内容，位置沿用画布上的现值：AppShell 对每个 SSE 批次都会失效
   // sessions 查询，整体替换会把用户拖过的位置弹回初始两列。
+  // 画布上没有的节点（首次打开或新节点出现）回退到 localStorage 里上次拖过的位置。
+  const savedLayout = useMemo(() => loadNodePositions('bindings'), [])
   useEffect(() => {
     setNodes((current) => {
       const positions = new Map(current.map((node) => [node.id, node.position]))
       return initialNodes.map((node) => {
-        const position = positions.get(node.id)
+        const position = positions.get(node.id) ?? savedLayout[node.id]
         return position ? { ...node, position } : node
       })
     })
-  }, [initialNodes, setNodes])
+  }, [initialNodes, setNodes, savedLayout])
+
+  // 拖动结束即持久化：全量取自页面 state（拖停前最后一次 onNodesChange 已把终点
+  // 提交进 state，SSE 刷新也历来从 state 沿用位置，state 即权威全量），只存当前
+  // 存在的 id，已删节点的残留坐标顺带清掉。不能用回调第三参——xyflow 里它只是
+  // 「本次被拖动的节点」子集（system XYDrag 的 getEventHandlerParams 仅展开
+  // dragItems），按它落盘会把其余节点的已存位置整包裁掉，每次拖动只剩最后一个。
+  const onNodeDragStop = useCallback<OnNodeDrag<BindingNode>>(
+    (_event, _node) => {
+      const positions: NodePositions = {}
+      for (const node of nodes) positions[node.id] = node.position
+      saveNodePositions('bindings', positions)
+    },
+    [nodes],
+  )
+
+  // 视口（平移+缩放）持久化：滚轮缩放 / 拖拽画布结束即落盘。有存档时不再 fitView，
+  // 用 defaultViewport 直接落到上次的取景（相机在数据到达前就位，节点随后出现）。
+  const savedViewport = useMemo(() => loadViewport('bindings'), [])
+  const onMoveEnd = useCallback<OnMoveEnd>(
+    (_event, viewport) => saveViewport('bindings', viewport),
+    [],
+  )
 
   // 绑定连线（渠道账号 → Agent）：edge id 带 binding index，data 存三元组供删边。
   // source 须 channel+account 双条件定位：不同渠道可有同 id 账号（如 lark 与
@@ -397,6 +425,9 @@ export function BindingsPage() {
           <ReactFlow
             nodes={nodes}
             onNodesChange={onNodesChange}
+            onNodeDragStop={onNodeDragStop}
+            onMoveEnd={onMoveEnd}
+            defaultViewport={savedViewport ?? undefined}
             edges={edges}
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
@@ -406,7 +437,7 @@ export function BindingsPage() {
             }
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}
-            fitView
+            fitView={!savedViewport}
             minZoom={0.5}
             proOptions={{ hideAttribution: false }}
           >
