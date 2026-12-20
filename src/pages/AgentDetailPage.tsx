@@ -16,6 +16,7 @@ import { AGENT_EDIT_FIELDS, agentPatchOf } from '../lib/semantics'
 import { TagInput } from '../components/TagInput'
 import { Badge, Btn, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
 import { ToolPicker } from '../components/ToolPicker'
+import { AgentAvatar } from '../components/AgentAvatar'
 import { ApprovalsPage } from './ApprovalsPage'
 import { ForksPage } from './ForksPage'
 import { MemoryPage } from './MemoryPage'
@@ -30,28 +31,6 @@ const TABS = [
 ] as const
 
 type TabKey = (typeof TABS)[number]['key']
-
-// 与 AgentsPage 的 Avatar 同形（小副本；两处共用形态，抽共享待三处以上再提）。
-function Avatar({ agent }: { agent: AgentEntry }) {
-  if (agent.avatar_kind === 'emoji') {
-    return <span className="flex h-7 w-7 items-center justify-center rounded-full bg-neutral-800 text-base">{agent.avatar}</span>
-  }
-  if (agent.avatar_kind === 'url') {
-    return (
-      <img
-        src={String(agent.avatar)}
-        alt={`${agent.id} avatar`}
-        loading="lazy"
-        className="h-7 w-7 rounded-full border border-neutral-700 object-cover"
-      />
-    )
-  }
-  return (
-    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-neutral-800 text-xs text-neutral-400">
-      {(agent.display_name || agent.id || '·').slice(0, 1).toUpperCase()}
-    </span>
-  )
-}
 
 export function AgentDetailPage() {
   const { t } = useTranslation()
@@ -177,7 +156,7 @@ export function AgentDetailPage() {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2">
-        <Avatar agent={agent} />
+        <AgentAvatar agent={agent} />
         <strong className="text-sm text-neutral-100">{agent.display_name || agent.id}</strong>
         <code className="text-[11px] text-neutral-500">{String(agent.id)}</code>
         {agent.model && <Badge tone="muted">{String(agent.model)}</Badge>}

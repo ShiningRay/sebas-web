@@ -15,29 +15,9 @@ import { agentPatchOf, categoryTree, AGENT_EDIT_FIELDS, modelGroupsOf } from '..
 import { TagInput } from '../components/TagInput'
 import { Badge, Btn, Empty, ErrorAlert, FieldTag, Loading, Panel, errorText } from '../components/ui'
 import { ToolPicker } from '../components/ToolPicker'
+import { AgentAvatar } from '../components/AgentAvatar'
 
 const PAGE_QUERY = ['agents'] as const
-
-function Avatar({ agent }: { agent: AgentEntry }) {
-  if (agent.avatar_kind === 'emoji') {
-    return <span className="flex h-7 w-7 items-center justify-center rounded-full bg-neutral-800 text-base">{agent.avatar}</span>
-  }
-  if (agent.avatar_kind === 'url') {
-    return (
-      <img
-        src={String(agent.avatar)}
-        alt={`${agent.id} avatar`}
-        loading="lazy"
-        className="h-7 w-7 rounded-full border border-neutral-700 object-cover"
-      />
-    )
-  }
-  return (
-    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-neutral-800 text-xs text-neutral-400">
-      {(agent.display_name || agent.id || '·').slice(0, 1).toUpperCase()}
-    </span>
-  )
-}
 
 interface FormState {
   agent_id: string
@@ -171,7 +151,7 @@ export function AgentsPage() {
                       className="flex w-full flex-col rounded border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-left transition-colors hover:bg-neutral-800"
                     >
                       <div className="flex w-full items-center gap-2">
-                        <Avatar agent={agent} />
+                        <AgentAvatar agent={agent} />
                         <strong className="min-w-0 flex-1 truncate text-sm text-neutral-100">
                           {agent.display_name || agent.id}
                         </strong>
