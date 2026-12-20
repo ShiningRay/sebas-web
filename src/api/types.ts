@@ -101,6 +101,12 @@ export interface WorkflowsListPayload {
   directory: { loaded: string[]; skipped: { file: string; reason: string }[] }
 }
 
+export interface WorkflowsGetPayload {
+  id: string
+  source: string
+  revision: string
+}
+
 export interface RunEntry {
   [key: string]: unknown
   run_id?: string

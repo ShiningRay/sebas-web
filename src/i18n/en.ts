@@ -192,7 +192,7 @@ export const en: Record<string, string> = {
   '接入': 'Access',
   '接收模式': 'Receive mode',
   '提交中…': 'Submitting…',
-  '提交全文替换；revision {{rev}} 作为 if_revision 乐观并发依据。': 'Submission replaces the whole text; revision {{rev}} serves as if_revision for optimistic concurrency.',
+  '编辑即 DSL 全文替换；已载入当前源文，改完保存。revision {{rev}} 作为 if_revision 乐观并发依据。': 'Editing replaces the whole DSL source; the current source is loaded — edit and save. revision {{rev}} is the if_revision optimistic-concurrency baseline.',
   '提案态': 'proposal-stage',
   '提案预览：Web 扫码入口待后端接线；CLI 已可用——sebas setup 渠道步骤选「扫码创建」。': 'Preview: the web QR entry awaits backend wiring; the CLI path works today — run sebas setup and choose "Scan to create" in the channel step.',
   '插件': 'Plugins',
