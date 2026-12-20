@@ -529,6 +529,13 @@ export const en: Record<string, string> = {
   'slow_down': 'slow down',
   'waiting': 'waiting',
   'cancelled': 'cancelled',
+  // 概览画布触发器节点：类型名直作 key（cron/webhook/event/account），与渠道名反译同法。
+  'cron': 'Cron',
+  'webhook': 'Webhook',
+  'event': 'Event',
+  'account': 'Account',
+  '触发器': 'Trigger',
+  '触发器节点（由 workflows 派生）只读展示，虚线连线指向执行智能体（缺省 main），随 workflows 页增删改自动同步。': 'Trigger nodes (derived from workflows) are read-only; dashed edges point to the executing agent (defaults to main) and follow the workflows page automatically.',
   // 会话键派生标签（lib/sessionLabel）：控制台 = TUI 本地渠道；分身沿用会话页译法 clone。
   '控制台': 'Console',
   '分身': 'Clone',

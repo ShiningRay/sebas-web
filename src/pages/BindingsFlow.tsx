@@ -6,7 +6,11 @@ import { BaseEdge, getBezierPath, type Edge, type EdgeProps } from '@xyflow/reac
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { FLOW_TRAVEL_MS, flowPulses, type EdgePulse, type FlowDir } from '../lib/flowPulse'
 
-export type BindingEdgeData = { channel: string; account: string; agent: string }
+// 绑定边（渠道→智能体，可删）与触发器边（workflow 触发器→智能体，只读派生）共用
+// 画布 default 边类型；FlowEdge 只消费 id/path，不读 data。
+export type BindingEdgeData =
+  | { kind: 'binding'; channel: string; account: string; agent: string }
+  | { kind: 'trigger'; workflowId: string; trigger: string; label: string }
 export type BindingEdge = Edge<BindingEdgeData>
 
 function usePrefersReducedMotion(): boolean {

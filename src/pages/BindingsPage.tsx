@@ -26,13 +26,27 @@ import '@xyflow/react/dist/style.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { agentsList, bindingsCreate, bindingsList, bindingsRemove, accountsList, sessionsList } from '../api/commands'
-import type { AccountEntry, AgentEntry, SessionEntry } from '../api/types'
+import { accountsList, agentsList, bindingsCreate, bindingsList, bindingsRemove, sessionsList, workflowsList } from '../api/commands'
+import type { AccountEntry, AgentEntry, SessionEntry, WorkflowEntry } from '../api/types'
 import { ErrorAlert, Loading, Panel, errorText } from '../components/ui'
 import { applyTranscriptFlow, type NodePulse } from '../lib/flowPulse'
 import { eventFeed } from '../lib/sse'
-import { FlowEdge, type BindingEdge } from './BindingsFlow'
+import { FlowEdge, type BindingEdge, type BindingEdgeData } from './BindingsFlow'
 import { useFlowPulse } from './useFlowPulse'
+
+// 触发器节点图标（437bcf7b 同口径：图标承载类型，文字进副行与 tooltip）。
+const TRIGGER_ICONS: Record<string, string> = {
+  cron: '⏰',
+  webhook: '🔗',
+  event: '⚡',
+  account: '📡',
+}
+
+// 触发器连线色：与绑定边（默认灰）区分；未列出的类型走中性色。
+const TRIGGER_EDGE_COLORS: Record<string, string> = {
+  cron: '#f59e0b',
+  webhook: '#a78bfa',
+}
 
 const CHANNEL_ICONS: Record<string, string> = {
   email: '📮',
@@ -83,7 +97,8 @@ export function agentStatusFor(agentId: string, entries: SessionEntry[], now: nu
 
 type ChannelNodeData = { channel: string; accountId: string; address: string; health: string }
 type AgentNodeData = { agentId: string; letter: string; avatar: string | null; status: string }
-type BindingNode = Node<ChannelNodeData | AgentNodeData>
+type TriggerNodeData = { workflowId: string; trigger: string; label: string; enabled: boolean }
+type BindingNode = Node<ChannelNodeData | AgentNodeData | TriggerNodeData>
 
 // 脉冲期间卡片亮起：方向决定色相（index.css 的 .flow-node-*）。
 function flowClass(pulse: NodePulse | undefined): string {
@@ -141,12 +156,42 @@ function AgentCard({ id, data, selected }: NodeProps<BindingNode>) {
   )
 }
 
-const NODE_TYPES = { channel: ChannelCard, agent: AgentCard }
+function TriggerCard({ data, selected }: NodeProps<BindingNode>) {
+  const { t } = useTranslation()
+  if (!('workflowId' in data)) return null
+  const d = data as TriggerNodeData
+  const label = d.label || t('（未设置）')
+  return (
+    <div
+      title={`${d.workflowId} · ${d.trigger}${label ? ` · ${label}` : ''}`}
+      className={`relative w-[200px] rounded border bg-neutral-900 px-2.5 py-2 ${selected ? 'border-emerald-500 ring-1 ring-emerald-500/50' : 'border-neutral-800'} ${d.enabled ? '' : 'opacity-50'}`}
+    >
+      {/* 触发器是 workflows.list 的只读派生：只有 source 句柄（→ 智能体），
+          且 isValidConnection 限定渠道→智能体，触发器节点不可拖线创建绑定 */}
+      <Handle type="source" position={Position.Right} className="!h-2 !w-2 !border-neutral-600 !bg-neutral-700" />
+      <div className="flex items-center gap-2">
+        <span aria-hidden className="w-5 text-center text-sm">{TRIGGER_ICONS[d.trigger] ?? '⚡'}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-xs text-neutral-100">{d.workflowId}</span>
+          <code className="block truncate text-[10px] text-neutral-500">{t(d.trigger)} · {label}</code>
+        </span>
+        {!d.enabled && (
+          <span className="inline-flex shrink-0 items-center rounded border border-neutral-700 bg-neutral-800 px-1.5 py-0.5 text-[10px] leading-none text-neutral-400">
+            {t('已停用')}
+          </span>
+        )}
+      </div>
+      <span className="sr-only">{t('触发器')}</span>
+    </div>
+  )
+}
+
+const NODE_TYPES = { channel: ChannelCard, agent: AgentCard, trigger: TriggerCard }
 // 覆盖 xyflow 的 default 边类型（见 BindingsFlow.tsx 的 FlowEdge）。
 const EDGE_TYPES = { default: FlowEdge }
 
-// 初始两列定位：渠道左列 x=40、智能体右列 x=320，纵向 72px 步进。
-function buildNodes(accounts: AccountEntry[], agents: AgentEntry[], sessionEntries: SessionEntry[]): BindingNode[] {
+// 初始三列定位：触发器左列 x=-320、渠道 x=40、智能体 x=340，纵向 72px 步进。
+function buildNodes(accounts: AccountEntry[], agents: AgentEntry[], workflows: WorkflowEntry[], sessionEntries: SessionEntry[]): BindingNode[] {
   // deletable=false：节点是真实配置数据，画布上不可被 Delete/Backspace 移除（连线删除不受影响）。
   const channelNodes: BindingNode[] = accounts.map((account, index) => ({
     id: `channel:${account.account_id}:${index}`,
@@ -162,6 +207,22 @@ function buildNodes(accounts: AccountEntry[], agents: AgentEntry[], sessionEntri
     },
   }))
   const now = Date.now()
+  // 触发器节点（workflows.list 只读派生）：cron/webhook/event/account 四型全画，
+  // 连线指向执行智能体（DSL agent 字段，#740 视图暂未暴露——缺省 main）。
+  const triggerNodes: BindingNode[] = workflows
+    .filter((workflow) => ['cron', 'webhook', 'event', 'account'].includes(workflow.trigger.type))
+    .map((workflow, index) => ({
+      id: `trigger:${workflow.id}`,
+      type: 'trigger',
+      deletable: false,
+      position: { x: -320, y: 24 + index * 72 },
+      data: {
+        workflowId: String(workflow.id),
+        trigger: String(workflow.trigger.type),
+        label: String(workflow.trigger.schedule || workflow.trigger.source || ''),
+        enabled: workflow.enabled,
+      },
+    }))
   const agentNodes: BindingNode[] = agents.map((agent, index) => ({
     id: `agent:${String(agent.id)}`,
     type: 'agent',
@@ -174,7 +235,7 @@ function buildNodes(accounts: AccountEntry[], agents: AgentEntry[], sessionEntri
       status: agentStatusFor(String(agent.id), sessionEntries, now),
     },
   }))
-  return [...channelNodes, ...agentNodes]
+  return [...triggerNodes, ...channelNodes, ...agentNodes]
 }
 
 export function BindingsPage() {
@@ -187,6 +248,8 @@ export function BindingsPage() {
   const agentRows = useMemo(() => agents.data?.agents ?? [], [agents.data])
   const sessions = useQuery({ queryKey: ['sessions', null], queryFn: () => sessionsList(), retry: false })
   const sessionEntries = useMemo(() => sessions.data?.entries ?? [], [sessions.data])
+  const workflows = useQuery({ queryKey: ['workflows'], queryFn: workflowsList, retry: false })
+  const workflowRows = useMemo(() => workflows.data?.workflows ?? [], [workflows.data])
   // 空数组兜底必须 useMemo 稳定引用：否则每次 render 新引用会让
   // initialNodes → useEffect(setNodes) → 重渲染 → 新兜底数组……无限循环
   // （Maximum update depth exceeded，整页白屏）。
@@ -194,7 +257,7 @@ export function BindingsPage() {
   // useNodesState（用户拖拽只改内部 state，不与 refetch 冲突）。
   const [nodes, setNodes, onNodesChange] = useNodesState<BindingNode>([])
   const [edges, setEdges, onEdgesChange] = useEdgesState<BindingEdge>([])
-  const initialNodes = useMemo(() => buildNodes(accountRows, agentRows, sessionEntries), [accountRows, agentRows, sessionEntries])
+  const initialNodes = useMemo(() => buildNodes(accountRows, agentRows, workflowRows, sessionEntries), [accountRows, agentRows, workflowRows, sessionEntries])
   // 数据刷新只换节点内容，位置沿用画布上的现值：AppShell 对每个 SSE 批次都会失效
   // sessions 查询，整体替换会把用户拖过的位置弹回初始两列。
   useEffect(() => {
@@ -212,21 +275,45 @@ export function BindingsPage() {
   // wecom 各一个 qr-scan-e2e），只按 accountId 会把边画到别家渠道的节点上，
   // 用户在该渠道节点看不到线、重连即撞 409。account 为 * 的通配绑定连该渠道
   // 第一个账号节点（bindings.list 恒返回字符串账号，* 即不限账号）。
-  const initialEdges = useMemo<BindingEdge[]>(
-    () =>
-      (bindings.data?.bindings ?? []).map((binding) => {
-        const onChannel = (node: BindingNode) => node.id.startsWith('channel:') && 'channel' in node.data && node.data.channel === binding.channel
-        const source = binding.account === '*' ? initialNodes.find(onChannel) : initialNodes.find((node) => onChannel(node) && 'accountId' in node.data && node.data.accountId === binding.account)
+  const initialEdges = useMemo<BindingEdge[]>(() => {
+    const bindingEdges = (bindings.data?.bindings ?? []).map((binding) => {
+      const onChannel = (node: BindingNode) => node.id.startsWith('channel:') && 'channel' in node.data && node.data.channel === binding.channel
+      const source = binding.account === '*' ? initialNodes.find(onChannel) : initialNodes.find((node) => onChannel(node) && 'accountId' in node.data && node.data.accountId === binding.account)
+      return {
+        id: `binding:${binding.index}`,
+        source: source?.id ?? '',
+        target: `agent:${binding.agent}`,
+        markerEnd: { type: MarkerType.ArrowClosed },
+        data: { kind: 'binding', channel: binding.channel, account: binding.account, agent: binding.agent } as BindingEdgeData,
+      }
+    })
+    // 触发器边（trigger → 执行智能体）：只读派生、不可删（Delete 走 bindings.remove，
+    // 误删触发器边毫无意义）；执行身份缺省 main（#740 视图未暴露 agent 字段）。
+    // 目标智能体节点不存在（agents.list 无此 id）则跳过，不画悬空边。
+    const triggerEdges = workflowRows
+      .filter((workflow) => ['cron', 'webhook', 'event', 'account'].includes(workflow.trigger.type))
+      .map((workflow) => {
+        const trigger = String(workflow.trigger.type)
+        const color = TRIGGER_EDGE_COLORS[trigger] ?? '#71717a'
         return {
-          id: `binding:${binding.index}`,
-          source: source?.id ?? '',
-          target: `agent:${binding.agent}`,
+          id: `trigger:${workflow.id}`,
+          source: `trigger:${workflow.id}`,
+          target: `agent:${workflow.agent ?? 'main'}`,
+          type: 'default',
+          deletable: false,
           markerEnd: { type: MarkerType.ArrowClosed },
-          data: { channel: binding.channel, account: binding.account, agent: binding.agent },
+          style: { stroke: color, strokeDasharray: '6 4' },
+          data: {
+            kind: 'trigger',
+            workflowId: String(workflow.id),
+            trigger,
+            label: String(workflow.trigger.schedule || workflow.trigger.source || ''),
+          } as BindingEdgeData,
         }
-      }),
-    [bindings.data, initialNodes],
-  )
+      })
+      .filter((edge) => initialNodes.some((node) => node.id === edge.target))
+    return [...bindingEdges, ...triggerEdges]
+  }, [bindings.data, workflowRows, initialNodes])
   useEffect(() => {
     setEdges(initialEdges)
   }, [initialEdges, setEdges])
@@ -279,8 +366,8 @@ export function BindingsPage() {
   const onEdgesDelete = useCallback(
     (deleted: Edge[]) => {
       deleted.forEach((edge) => {
-        const data = edge.data as { channel: string; account: string; agent: string } | undefined
-        if (data) removeBindingMutation.mutate({ channel: data.channel, account: data.account, agent: data.agent })
+        const data = edge.data as BindingEdgeData | undefined
+        if (data?.kind === 'binding') removeBindingMutation.mutate({ channel: data.channel, account: data.account, agent: data.agent })
       })
     },
     [removeBindingMutation],
@@ -294,14 +381,15 @@ export function BindingsPage() {
       <Panel title={t('概览')} className="min-h-0 flex-1" contentClassName="flex min-h-0 flex-1 flex-col">
         <p className="mb-2 text-[11px] text-neutral-500">
           {t('从渠道节点拖到智能体节点即创建绑定（channel/account → agent），落盘即时生效；选中连线按 Delete 删除。')}
+          {workflowRows.length > 0 && t('触发器节点（由 workflows 派生）只读展示，虚线连线指向执行智能体（缺省 main），随 workflows 页增删改自动同步。')}
         </p>
-        {(accounts.isError || agents.isError || bindings.isError || sessions.isError) && (
+        {(accounts.isError || agents.isError || bindings.isError || sessions.isError || workflows.isError) && (
           <ErrorAlert>
-            {accounts.isError ? errorText(accounts.error) : agents.isError ? errorText(agents.error) : bindings.isError ? errorText(bindings.error) : sessions.isError ? errorText(sessions.error) : ''}
+            {accounts.isError ? errorText(accounts.error) : agents.isError ? errorText(agents.error) : bindings.isError ? errorText(bindings.error) : sessions.isError ? errorText(sessions.error) : workflows.isError ? errorText(workflows.error) : ''}
           </ErrorAlert>
         )}
         {connectError && <ErrorAlert>{connectError}</ErrorAlert>}
-        {(accounts.isLoading || agents.isLoading || bindings.isLoading) && <Loading />}
+        {(accounts.isLoading || agents.isLoading || bindings.isLoading || workflows.isLoading) && <Loading />}
         {/* xyflow v13 无 colorMode prop：主题跟随容器 color-scheme，全暗色即可 */}
         <div className="min-h-0 flex-1 rounded border border-neutral-800/70" style={{ colorScheme: 'dark' }}>
           <ReactFlow
