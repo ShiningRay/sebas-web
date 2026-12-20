@@ -245,12 +245,14 @@ export const en: Record<string, string> = {
   '条': 'entries',
   '标签': 'Tags',
   '工具白名单': 'Tool allowlist',
+  '全部工具（*）': 'All tools (*)',
+  '勾选 = 动态全集：所有已注册与未来新注册的工具都放行；未勾选时按下方清单逐个放行，全不勾 = 空集。':
+    'Checked = dynamic full set: all registered and future tools are allowed; unchecked, allow the listed tools individually; none checked = empty set.',
+  '已选全部工具（*）——逐项勾选已停用。': 'All tools (*) selected — individual checkboxes are disabled.',
   '跳到最新': 'Jump to latest',
   '正在处理…': 'Working…',
   '正在调用 {{model}}…': 'Calling {{model}}…',
   '{{n}} 条新消息': '{{n}} new message(s)',
-  '逗号分隔；* = 全集；清空提交 = 空集；未设置（null）也是全集——恢复「未设置」态需手改 config.yaml。':
-    'Comma separated; "*" = full set; submitting empty = empty set (no tools); unset (null) also means the full set — restoring "unset" requires hand-editing config.yaml.',
   '校验': 'Validate',
   '校验中…': 'Verifying…',
   '校验本地包目录（validate · token）': 'Validate local package directory (validate · token)',

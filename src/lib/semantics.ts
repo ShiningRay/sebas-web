@@ -223,13 +223,12 @@ export type AgentPatch = Partial<
 >
 
 // 前置补丁构造：只收显式改动；agent_id 不一致直接报错，不发请求。
-// tools 表单形态 = 逗号分隔字符串；提交构造为 `{allow: [...]}` 整块替换。
-// 语义三态（与 src/agents/agent_admin.cr 的 tools_field 对齐）：`*` = 全集、
-// 空数组 = 空集、原值 null = 未设置（缺省全集）——「恢复未设置」不在表单
-// 能力内（需要 tools: null 补丁），手改 config.yaml 亦可。
+// tools 表单形态 = 最终 allow 数组（ToolPicker 产出，["*"] 或具体名单或 []）。
+// 语义三态（与 src/agents/agent_admin.cr 的 tools_field 对齐）：["*"] = 动态
+// 全集、空数组 = 空集；原值 null（未设置）缺省语义即全集，与 ["*"] 判等归一。
 export function agentPatchOf(
   original: AgentEntry,
-  form: { agent_id?: string; display_name?: string; model?: string; tags?: string; persona_file?: string; category?: string; avatar?: string; tools?: string },
+  form: { agent_id?: string; display_name?: string; model?: string; tags?: string; persona_file?: string; category?: string; avatar?: string; tools_allow?: string[] },
 ): { patch: AgentPatch } | { error: string } {
   if (String(form.agent_id ?? '') !== String(original.id ?? '')) {
     return { error: 'agent_id 不可修改；需要新身份请用新建 Agent' }
@@ -261,10 +260,10 @@ export function agentPatchOf(
   if (form.persona_file !== undefined && String(form.persona_file).trim() !== '') {
     patch.persona_file = String(form.persona_file).trim()
   }
-  if (form.tools !== undefined) {
-    const next = String(form.tools).split(',').map((name) => name.trim()).filter(Boolean)
-    const before = (original.tools?.allow ?? []).map(String)
-    if (next.join('\u0000') !== before.join('\u0000')) patch.tools = { allow: next }
+  if (form.tools_allow !== undefined) {
+    // before 归一：未设置（null）的缺省语义就是全集，与显式 ["*"] 视为等价。
+    const before = original.tools?.allow ?? ['*']
+    if (form.tools_allow.join('\u0000') !== before.join('\u0000')) patch.tools = { allow: form.tools_allow }
   }
   const unknown = Object.keys(patch).filter(
     (key) => !AGENT_EDIT_FIELDS.includes(key),

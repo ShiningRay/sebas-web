@@ -11,10 +11,11 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useEffect, useMemo, useState } from 'react'
 import type { AgentEntry } from '../api/types'
-import { agentsList, agentsUpdate, modelsList, providersList } from '../api/commands'
+import { agentsList, agentsUpdate, modelsList, providersList, toolsList } from '../api/commands'
 import { AGENT_EDIT_FIELDS, agentPatchOf } from '../lib/semantics'
 import { TagInput } from '../components/TagInput'
 import { Badge, Btn, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
+import { ToolPicker } from '../components/ToolPicker'
 import { ApprovalsPage } from './ApprovalsPage'
 import { ForksPage } from './ForksPage'
 import { MemoryPage } from './MemoryPage'
@@ -63,12 +64,16 @@ export function AgentDetailPage() {
 
   const agentsQuery = useQuery({ queryKey: ['agents'], queryFn: agentsList, retry: false })
   const providersQuery = useQuery({ queryKey: ['providers'], queryFn: providersList, retry: false })
+  const toolsQuery = useQuery({ queryKey: ['tools'], queryFn: () => toolsList(), retry: false })
   const agent = agentsQuery.data?.agents.find((entry) => entry.id === agentId)
 
   // 设置 Tab：编辑表单（display_name/provider→model 两步/tags/persona_file，
   // agents.update）。model 值形态 = `provider/模型名`（provider/model 两步下拉）
   // 或自定义完整串；表单 hooks 全部置于 early return 之前（hooks 顺序规则）。
-  const [form, setForm] = useState({ display_name: '', category: '', tags: '', persona_file: '', tools: '' })
+  const [form, setForm] = useState({ display_name: '', category: '', tags: '', persona_file: '' })
+  // 工具白名单勾选态（ToolPicker）：all = 「全部工具(*)」，selected = 逐项名单。
+  const [toolAll, setToolAll] = useState(false)
+  const [toolSelected, setToolSelected] = useState<string[]>([])
   const [providerChoice, setProviderChoice] = useState('') // provider 名；'__custom__' = 自定义完整 model
   const [draftModel, setDraftModel] = useState('') // provider 模式下的裸模型名（下拉值或自定义输入）
   const [modelCustomInput, setModelCustomInput] = useState(false) // model 下拉的「自定义…」输入框开关
@@ -82,8 +87,11 @@ export function AgentDetailPage() {
       category: agent.category ?? '',
       tags: (agent.tags ?? []).join(', '),
       persona_file: '', // 后端未暴露（agents.list 无该字段），编辑态空值起步同 AgentsPage 口径
-      tools: (agent.tools?.allow ?? []).join(', '), // null = 未设置（缺省全集），编辑态以空串起步
     })
+    // null = 未设置（缺省全集）与 ["*"] 生效面相同，统一显示为全选态
+    const allow = agent.tools?.allow ?? ['*']
+    setToolAll(allow.includes('*'))
+    setToolSelected(allow.filter((name) => name !== '*'))
     const slash = agent.model.indexOf('/')
     if (slash > 0) {
       setProviderChoice(agent.model.slice(0, slash))
@@ -110,7 +118,7 @@ export function AgentDetailPage() {
         tags: form.tags,
         category: form.category,
         persona_file: form.persona_file,
-        tools: form.tools,
+        tools_allow: toolAll ? ['*'] : toolSelected,
       })
       if ('error' in built) throw new Error(built.error)
       return agentsUpdate({ agent_id: agentId, patch: built.patch })
@@ -333,18 +341,17 @@ export function AgentDetailPage() {
                   placeholder={t('输入后回车添加')}
                 />
               </label>
-              <label className="block text-xs text-neutral-400">
+              <div className="block text-xs text-neutral-400">
                 {t('工具白名单')}
-                <input
-                  value={form.tools}
-                  placeholder="message.send, memory.search, session.read"
-                  onChange={(event) => setForm({ ...form, tools: event.target.value })}
-                  className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 font-mono text-xs text-neutral-100"
+                <ToolPicker
+                  tools={toolsQuery.data?.tools ?? []}
+                  all={toolAll}
+                  selected={toolSelected}
+                  onChange={(all, selected) => { setToolAll(all); setToolSelected(selected) }}
+                  loading={toolsQuery.isLoading}
+                  error={toolsQuery.isError ? toolsQuery.error : undefined}
                 />
-                <span className="mt-1 block text-[11px] text-neutral-600">
-                  {t('逗号分隔；* = 全集；清空提交 = 空集；未设置（null）也是全集——恢复「未设置」态需手改 config.yaml。')}
-                </span>
-              </label>
+              </div>
               <label className="block text-xs text-neutral-400">
                 persona_file
                 <input

@@ -130,6 +130,7 @@ export interface RunsListPayload {
 
 export interface ToolEntry {
   name: string
+  description: string
   source: string
   side_effect: string
   risk: string

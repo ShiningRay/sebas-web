@@ -8,12 +8,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { agentsCreate, agentsList, agentsUpdate, templatesList } from '../api/commands'
+import { agentsCreate, agentsList, agentsUpdate, templatesList, toolsList } from '../api/commands'
 import type { AgentCreateInput } from '../api/commands'
 import type { AgentEntry } from '../api/types'
 import { agentPatchOf, categoryTree, AGENT_EDIT_FIELDS, modelGroupsOf } from '../lib/semantics'
 import { TagInput } from '../components/TagInput'
 import { Badge, Btn, Empty, ErrorAlert, FieldTag, Loading, Panel, errorText } from '../components/ui'
+import { ToolPicker } from '../components/ToolPicker'
 
 const PAGE_QUERY = ['agents'] as const
 
@@ -47,10 +48,9 @@ interface FormState {
   tags: string
   persona_file: string
   avatar: string
-  tools: string
 }
 
-const EMPTY_FORM: FormState = { agent_id: '', template: '', display_name: '', category: '', model: '', tags: '', persona_file: '', avatar: '', tools: '' }
+const EMPTY_FORM: FormState = { agent_id: '', template: '', display_name: '', category: '', model: '', tags: '', persona_file: '', avatar: '' }
 
 export function AgentsPage() {
   const navigate = useNavigate()
@@ -58,11 +58,15 @@ export function AgentsPage() {
   const queryClient = useQueryClient()
   const agentsQuery = useQuery({ queryKey: PAGE_QUERY, queryFn: agentsList })
   const templatesQuery = useQuery({ queryKey: ['templates'], queryFn: templatesList, retry: false })
+  const toolsQuery = useQuery({ queryKey: ['tools'], queryFn: () => toolsList(), retry: false })
 
   const [editingId, setEditingId] = useState<string | null>(null) // null = 新建模式
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [formError, setFormError] = useState('')
   const [modelCustom, setModelCustom] = useState(false)
+  // 工具白名单勾选态（ToolPicker）：仅编辑态使用
+  const [toolAll, setToolAll] = useState(false)
+  const [toolSelected, setToolSelected] = useState<string[]>([])
   // 新建/编辑表单走模态框：打开时挂 Esc 关闭，窄屏限高滚动（原型 a5243621 教训）。
   const [formOpen, setFormOpen] = useState(false)
 
@@ -98,7 +102,7 @@ export function AgentsPage() {
         return agentsCreate(body)
       }
       const original = agents.find((agent) => agent.id === editingId)
-      const built = agentPatchOf(original ?? { id: editingId } as AgentEntry, form)
+      const built = agentPatchOf(original ?? { id: editingId } as AgentEntry, { ...form, tools_allow: toolAll ? ['*'] : toolSelected })
       if ('error' in built) throw new Error(built.error)
       return agentsUpdate({ agent_id: editingId, patch: built.patch })
     },
@@ -125,8 +129,11 @@ export function AgentsPage() {
       model: agent.model ?? '',
       tags: (agent.tags ?? []).join(', '),
       avatar: agent.avatar ?? '',
-      tools: (agent.tools?.allow ?? []).join(', '), // null = 未设置（缺省全集），空串起步
     })
+    // null = 未设置（缺省全集）与 ["*"] 生效面相同，统一显示为全选态
+    const allow = agent.tools?.allow ?? ['*']
+    setToolAll(allow.includes('*'))
+    setToolSelected(allow.filter((name) => name !== '*'))
     setFormError('')
     setFormOpen(true)
   }
@@ -335,18 +342,17 @@ export function AgentsPage() {
             />
           </label>
           {!isCreating && (
-            <label className="block text-xs text-neutral-400">
+            <div className="block text-xs text-neutral-400">
               {t('工具白名单')}
-              <input
-                value={form.tools}
-                placeholder="message.send, memory.search, session.read"
-                onChange={(event) => setForm({ ...form, tools: event.target.value })}
-                className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 font-mono text-xs text-neutral-100"
+              <ToolPicker
+                tools={toolsQuery.data?.tools ?? []}
+                all={toolAll}
+                selected={toolSelected}
+                onChange={(all, selected) => { setToolAll(all); setToolSelected(selected) }}
+                loading={toolsQuery.isLoading}
+                error={toolsQuery.isError ? toolsQuery.error : undefined}
               />
-              <span className="mt-1 block text-[11px] text-neutral-600">
-                {t('逗号分隔；* = 全集；清空提交 = 空集；未设置（null）也是全集——恢复「未设置」态需手改 config.yaml。')}
-              </span>
-            </label>
+            </div>
           )}
           <div className="flex items-center gap-2 pt-1">
             <Btn type="submit" tone="primary" disabled={saveMutation.isPending}>
