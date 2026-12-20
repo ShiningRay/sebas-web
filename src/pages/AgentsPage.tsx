@@ -47,9 +47,10 @@ interface FormState {
   tags: string
   persona_file: string
   avatar: string
+  tools: string
 }
 
-const EMPTY_FORM: FormState = { agent_id: '', template: '', display_name: '', category: '', model: '', tags: '', persona_file: '', avatar: '' }
+const EMPTY_FORM: FormState = { agent_id: '', template: '', display_name: '', category: '', model: '', tags: '', persona_file: '', avatar: '', tools: '' }
 
 export function AgentsPage() {
   const navigate = useNavigate()
@@ -124,6 +125,7 @@ export function AgentsPage() {
       model: agent.model ?? '',
       tags: (agent.tags ?? []).join(', '),
       avatar: agent.avatar ?? '',
+      tools: (agent.tools?.allow ?? []).join(', '), // null = 未设置（缺省全集），空串起步
     })
     setFormError('')
     setFormOpen(true)
@@ -332,6 +334,20 @@ export function AgentsPage() {
               className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-neutral-100 disabled:opacity-50"
             />
           </label>
+          {!isCreating && (
+            <label className="block text-xs text-neutral-400">
+              {t('工具白名单')}
+              <input
+                value={form.tools}
+                placeholder="message.send, memory.search, session.read"
+                onChange={(event) => setForm({ ...form, tools: event.target.value })}
+                className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 font-mono text-xs text-neutral-100"
+              />
+              <span className="mt-1 block text-[11px] text-neutral-600">
+                {t('逗号分隔；* = 全集；清空提交 = 空集；未设置（null）也是全集——恢复「未设置」态需手改 config.yaml。')}
+              </span>
+            </label>
+          )}
           <div className="flex items-center gap-2 pt-1">
             <Btn type="submit" tone="primary" disabled={saveMutation.isPending}>
               {saveMutation.isPending ? t('提交中…') : isCreating ? t('创建') : t('保存')}

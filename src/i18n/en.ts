@@ -244,6 +244,9 @@ export const en: Record<string, string> = {
   '权威状态走持久快照 · 事件流是旁路提示': 'Authoritative state from persistent snapshots · event feed is advisory',
   '条': 'entries',
   '标签': 'Tags',
+  '工具白名单': 'Tool allowlist',
+  '逗号分隔；* = 全集；清空提交 = 空集；未设置（null）也是全集——恢复「未设置」态需手改 config.yaml。':
+    'Comma separated; "*" = full set; submitting empty = empty set (no tools); unset (null) also means the full set — restoring "unset" requires hand-editing config.yaml.',
   '校验': 'Validate',
   '校验中…': 'Verifying…',
   '校验本地包目录（validate · token）': 'Validate local package directory (validate · token)',

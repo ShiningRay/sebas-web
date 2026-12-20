@@ -9,6 +9,9 @@ export interface AgentEntry {
   tags: string[]
   avatar: string | null
   avatar_kind: 'emoji' | 'url' | null
+  // 工具白名单（2026-12-20 agents.update 放开 tools 块同步）：null = 未设置
+  // （缺省全集），{allow} = 已设置；空数组是合法的「空集」。
+  tools: { allow: string[] } | null
   persona: null
   skills: null
 }

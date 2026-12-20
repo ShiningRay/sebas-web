@@ -197,7 +197,7 @@ export class SubmissionTracker {
 // ---- Agent 编辑语义（M9.1-WP6 口径）----
 
 // 编辑补丁只收显式改动字段；agent_id 进补丁即拒（服务端 AgentAdmin 同样拒绝）。
-export const AGENT_EDIT_FIELDS = ['display_name', 'model', 'tags', 'persona_file', 'category', 'avatar']
+export const AGENT_EDIT_FIELDS = ['display_name', 'model', 'tags', 'persona_file', 'category', 'avatar', 'tools']
 
 // model 目录按 "provider/model" 的 provider 段分组；无斜杠的归入「其它」。
 export function modelGroupsOf(models: string[]): { provider: string; models: string[] }[] {
@@ -215,12 +215,21 @@ export function modelGroupsOf(models: string[]): { provider: string; models: str
     .sort((a, b) => a.provider.localeCompare(b.provider))
 }
 
-export type AgentPatch = Partial<Pick<AgentEntry, 'display_name' | 'model' | 'tags' | 'category' | 'avatar'> & { persona_file: string }>
+export type AgentPatch = Partial<
+  Pick<AgentEntry, 'display_name' | 'model' | 'tags' | 'category' | 'avatar'> & {
+    persona_file: string
+    tools: { allow: string[] }
+  }
+>
 
 // 前置补丁构造：只收显式改动；agent_id 不一致直接报错，不发请求。
+// tools 表单形态 = 逗号分隔字符串；提交构造为 `{allow: [...]}` 整块替换。
+// 语义三态（与 src/agents/agent_admin.cr 的 tools_field 对齐）：`*` = 全集、
+// 空数组 = 空集、原值 null = 未设置（缺省全集）——「恢复未设置」不在表单
+// 能力内（需要 tools: null 补丁），手改 config.yaml 亦可。
 export function agentPatchOf(
   original: AgentEntry,
-  form: { agent_id?: string; display_name?: string; model?: string; tags?: string; persona_file?: string; category?: string; avatar?: string },
+  form: { agent_id?: string; display_name?: string; model?: string; tags?: string; persona_file?: string; category?: string; avatar?: string; tools?: string },
 ): { patch: AgentPatch } | { error: string } {
   if (String(form.agent_id ?? '') !== String(original.id ?? '')) {
     return { error: 'agent_id 不可修改；需要新身份请用新建 Agent' }
@@ -251,6 +260,11 @@ export function agentPatchOf(
   }
   if (form.persona_file !== undefined && String(form.persona_file).trim() !== '') {
     patch.persona_file = String(form.persona_file).trim()
+  }
+  if (form.tools !== undefined) {
+    const next = String(form.tools).split(',').map((name) => name.trim()).filter(Boolean)
+    const before = (original.tools?.allow ?? []).map(String)
+    if (next.join('\u0000') !== before.join('\u0000')) patch.tools = { allow: next }
   }
   const unknown = Object.keys(patch).filter(
     (key) => !AGENT_EDIT_FIELDS.includes(key),

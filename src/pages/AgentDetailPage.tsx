@@ -68,7 +68,7 @@ export function AgentDetailPage() {
   // 设置 Tab：编辑表单（display_name/provider→model 两步/tags/persona_file，
   // agents.update）。model 值形态 = `provider/模型名`（provider/model 两步下拉）
   // 或自定义完整串；表单 hooks 全部置于 early return 之前（hooks 顺序规则）。
-  const [form, setForm] = useState({ display_name: '', category: '', tags: '', persona_file: '' })
+  const [form, setForm] = useState({ display_name: '', category: '', tags: '', persona_file: '', tools: '' })
   const [providerChoice, setProviderChoice] = useState('') // provider 名；'__custom__' = 自定义完整 model
   const [draftModel, setDraftModel] = useState('') // provider 模式下的裸模型名（下拉值或自定义输入）
   const [modelCustomInput, setModelCustomInput] = useState(false) // model 下拉的「自定义…」输入框开关
@@ -82,6 +82,7 @@ export function AgentDetailPage() {
       category: agent.category ?? '',
       tags: (agent.tags ?? []).join(', '),
       persona_file: '', // 后端未暴露（agents.list 无该字段），编辑态空值起步同 AgentsPage 口径
+      tools: (agent.tools?.allow ?? []).join(', '), // null = 未设置（缺省全集），编辑态以空串起步
     })
     const slash = agent.model.indexOf('/')
     if (slash > 0) {
@@ -109,6 +110,7 @@ export function AgentDetailPage() {
         tags: form.tags,
         category: form.category,
         persona_file: form.persona_file,
+        tools: form.tools,
       })
       if ('error' in built) throw new Error(built.error)
       return agentsUpdate({ agent_id: agentId, patch: built.patch })
@@ -330,6 +332,18 @@ export function AgentDetailPage() {
                   suggestions={allTags}
                   placeholder={t('输入后回车添加')}
                 />
+              </label>
+              <label className="block text-xs text-neutral-400">
+                {t('工具白名单')}
+                <input
+                  value={form.tools}
+                  placeholder="message.send, memory.search, session.read"
+                  onChange={(event) => setForm({ ...form, tools: event.target.value })}
+                  className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 font-mono text-xs text-neutral-100"
+                />
+                <span className="mt-1 block text-[11px] text-neutral-600">
+                  {t('逗号分隔；* = 全集；清空提交 = 空集；未设置（null）也是全集——恢复「未设置」态需手改 config.yaml。')}
+                </span>
               </label>
               <label className="block text-xs text-neutral-400">
                 persona_file
