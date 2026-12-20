@@ -27,6 +27,7 @@ import type {
   SkillsListPayload,
   TodayViewPayload,
   ToolsListPayload,
+  WorkflowsGetPayload,
   WorkflowsListPayload,
 } from './types'
 
@@ -236,6 +237,11 @@ export function externalSyncTrigger() {
 
 export function workflowsList() {
   return api<WorkflowsListPayload>('/api/v1/workflows.list')
+}
+
+// 编辑回填：读当前 DSL 源文全文（revision 与 list 一致，同文件内容 sha256）。
+export function workflowsGet(id: string) {
+  return api<WorkflowsGetPayload>('/api/v1/workflows.get', { params: { id } })
 }
 
 export function workflowsCreate(source: string) {

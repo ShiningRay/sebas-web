@@ -4,13 +4,14 @@
 // 2026-12-18 用户裁决：触发器只是工作流的一个切面，原 /triggers 只读派生视图
 // 并入本页（行内补 trigger.source，路由重定向 /triggers → /workflows）。
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import {
   workflowsCreate,
   workflowsDelete,
   workflowsEnable,
+  workflowsGet,
   workflowsList,
   workflowsUpdate,
 } from '../api/commands'
@@ -104,6 +105,27 @@ export function WorkflowsPage() {
   const workflows = query.data?.workflows ?? []
   const skipped = query.data?.directory.skipped ?? []
   const editing = workflows.find((entry) => entry.id === editingId) ?? null
+  // 编辑回填：workflows.get 读当前源文（主仓 feat/workflows-get-source，读 <id>.yaml 全文
+  // + 内容 sha256 revision）。载荷到达且本轮尚未编辑过时回填一次；此后以本地 state 为准，
+  // refetch 不冲掉用户已敲的内容。
+  const editQuery = useQuery({
+    queryKey: ['workflow-source', editingId],
+    queryFn: () => workflowsGet(editingId ?? ''),
+    enabled: editingId !== null,
+    retry: false,
+  })
+  const editFilledRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (editingId === null) {
+      editFilledRef.current = null
+      return
+    }
+    const data = editQuery.data
+    if (data && editFilledRef.current !== editingId) {
+      editFilledRef.current = editingId
+      setSource(data.source)
+    }
+  }, [editingId, editQuery.data])
 
   function startEdit(entry: WorkflowEntry) {
     setEditingId(entry.id)
@@ -171,8 +193,10 @@ export function WorkflowsPage() {
         {editing ? (
           <>
             <p className="mb-2 text-[11px] text-neutral-500">
-              {t('提交全文替换；revision {{rev}} 作为 if_revision 乐观并发依据。', { rev: editing.revision?.slice(0, 12) ?? '—' })}
+              {t('编辑即 DSL 全文替换；已载入当前源文，改完保存。revision {{rev}} 作为 if_revision 乐观并发依据。', { rev: editing.revision?.slice(0, 12) ?? '—' })}
             </p>
+            {editQuery.isError && <ErrorAlert>{errorText(editQuery.error)}</ErrorAlert>}
+            {editQuery.isLoading && <Loading />}
             <textarea
               value={source}
               rows={10}
@@ -182,7 +206,7 @@ export function WorkflowsPage() {
             <div className="mt-2 flex items-center gap-2">
               <Btn
                 tone="primary"
-                disabled={updateMutation.isPending || source.trim() === ''}
+                disabled={updateMutation.isPending || editQuery.isLoading || editQuery.isError || source.trim() === ''}
                 onClick={() => updateMutation.mutate({ id: editing.id, revision: editing.revision })}
               >
                 {t('保存')}
