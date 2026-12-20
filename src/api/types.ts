@@ -107,6 +107,13 @@ export interface WorkflowsGetPayload {
   revision: string
 }
 
+/** workflows.run 回执：started=新 run；exists=同 event_id 已有 run（幂等去重） */
+export interface WorkflowsRunPayload {
+  run_id: string
+  event_id: string
+  status: 'started' | 'exists'
+}
+
 export interface RunEntry {
   [key: string]: unknown
   run_id?: string
