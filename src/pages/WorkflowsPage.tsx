@@ -1,6 +1,7 @@
 // 工作流视图：workflows.list（含 directory.skipped：目录里有但没装载的文件 +
 // 原因，运维能看「我加的 workflow 为什么没生效」）+ create/update/delete/enable
-// 写命令（source 为 DSL 全文，update 带 if_revision 乐观并发）。
+// 写命令（source 为 DSL 全文，update 带 if_revision 乐观并发）+ run 手动立即
+// 运行（缺省一次性 event_id，一次点击一次新 run）。
 // 2026-12-18 用户裁决：触发器只是工作流的一个切面，原 /triggers 只读派生视图
 // 并入本页（行内补 trigger.source，路由重定向 /triggers → /workflows）。
 
@@ -13,6 +14,7 @@ import {
   workflowsEnable,
   workflowsGet,
   workflowsList,
+  workflowsRun,
   workflowsUpdate,
 } from '../api/commands'
 import type { WorkflowEntry } from '../api/types'
@@ -102,6 +104,24 @@ export function WorkflowsPage() {
     },
   })
 
+  // 立即运行：回执带 run_id 与 started/exists；runs 视图若开着则同步刷新。
+  const runMutation = useMutation({
+    mutationFn: (id: string) => workflowsRun(id),
+    onSuccess: async (receipt) => {
+      setOpError('')
+      setOpNotice(
+        receipt.status === 'started'
+          ? t('已启动 {{run_id}}', { run_id: receipt.run_id })
+          : t('已有同 event_id 的运行，未重复启动：{{run_id}}', { run_id: receipt.run_id }),
+      )
+      await queryClient.invalidateQueries({ queryKey: ['runs'] })
+    },
+    onError: (error) => {
+      setOpNotice('')
+      setOpError(errorText(error))
+    },
+  })
+
   const workflows = query.data?.workflows ?? []
   const skipped = query.data?.directory.skipped ?? []
   const editing = workflows.find((entry) => entry.id === editingId) ?? null
@@ -150,6 +170,13 @@ export function WorkflowsPage() {
                 {entry.trigger.source && <code className="text-[11px] text-neutral-500">{entry.trigger.source}</code>}
                 <span className="text-[11px] text-neutral-500">{entry.actions_count} actions · rev {entry.revision?.slice(0, 8) ?? '—'}</span>
                 <span className="ml-auto flex items-center gap-1.5">
+                  <Btn
+                    tone="primary"
+                    disabled={runMutation.isPending}
+                    onClick={() => runMutation.mutate(entry.id)}
+                  >
+                    {t('立即运行')}
+                  </Btn>
                   <Btn tone="ghost" onClick={() => startEdit(entry)}>{t('编辑')}</Btn>
                   <Btn
                     disabled={enableMutation.isPending}

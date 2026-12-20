@@ -28,6 +28,7 @@ import type {
   TodayViewPayload,
   ToolsListPayload,
   WorkflowsGetPayload,
+  WorkflowsRunPayload,
   WorkflowsListPayload,
 } from './types'
 
@@ -260,6 +261,14 @@ export function workflowsDelete(id: string) {
 
 export function workflowsEnable(id: string, enabled: boolean) {
   return apiWrite<Record<string, unknown>>('/api/v1/workflows.enable', { id, enabled })
+}
+
+// 手动立即运行：缺省一次性 event_id（一次调用一次新 run）；显式传 eventId
+// 经引擎 intent 幂等去重（重复调用不重跑，回执 status=exists）。
+export function workflowsRun(id: string, eventId?: string) {
+  const body: Record<string, unknown> = { id, operator: 'web-operator' }
+  if (eventId) body.event_id = eventId
+  return apiWrite<WorkflowsRunPayload>('/api/v1/workflows.run', body)
 }
 
 export function runsList(state: string) {
