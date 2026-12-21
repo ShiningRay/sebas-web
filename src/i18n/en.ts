@@ -581,4 +581,18 @@ export const en: Record<string, string> = {
   '子任务': 'Subtask',
   '协作': 'Collaboration',
   '编排引擎': 'Orchestration engine',
+  // 运行页关联投影（runs.list / runs.get 的 session / trigger / forks）
+  '运行 ID': 'Run ID',
+  '触发事件': 'Trigger event',
+  '归属会话': 'Owning session',
+  '任务状态': 'Task status',
+  '未记录': 'not recorded',
+  '重放自': 'Replayed from',
+  '第 {{n}} 次': 'attempt {{n}}',
+  '已汇聚 {{n}}': '{{n}} settled',
+  '父会话': 'Parent session',
+  '未落任务行': 'no task row',
+  'fork 谱系（{{n}}）': 'Fork lineage ({{n}})',
+  '本次运行没有 fork': 'No forks in this run',
+  '账本事件（{{n}}）': 'Ledger events ({{n}})',
 }

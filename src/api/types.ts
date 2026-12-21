@@ -27,6 +27,8 @@ export interface SessionEntry {
   status: string
   last_active_at: string
   archived_path: string | null
+  // kind='fork_child' 的会话所属 fork；其余 kind 与「只有转录的隐式行」显式 null
+  fork_id: string | null
 }
 
 export interface SessionsListPayload {
@@ -121,11 +123,53 @@ export interface RunEntry {
   [key: string]: unknown
   run_id?: string
   id?: string
-  state?: string
+  // 服务端字段名是 status（RunsView），不是 state：unfinished 段为 intents 的
+  // pending/dispatched，terminal/all 段为 tasks 的 running/done/failed/… 。
+  status?: string
+  updated_at?: string
+  // 关联投影：run_id 解析出的工作流与触发事件、tasks.payload 里的归属会话。
+  // 旧 run 或非 run: 形状的历史 id 显式 null。
+  workflow?: string | null
+  trigger_event_id?: string | null
+  session?: string | null
 }
 
 export interface RunsListPayload {
   runs: RunEntry[]
+}
+
+/** runs.get 的 fork 成员：status 在成员未落任务行时显式 null */
+export interface RunForkMember {
+  task_id: string
+  status: string | null
+  session_key: string
+}
+
+/** runs.get 的 fork 谱系（expectations.parent_task_id = run_id） */
+export interface RunFork {
+  fork_id: string
+  status: string
+  mode: string
+  deadline: string
+  settled_count: number
+  result: string | null
+  parent_session: string
+  members: RunForkMember[]
+}
+
+/** runs.get：概要 + 关联投影 + 账本事件（events 每项是服务端序列化的 JSON 字符串） */
+export interface RunsGetPayload {
+  run_id: string
+  intent: string
+  task_status: string
+  workflow: string | null
+  trigger_event_id: string | null
+  session: string | null
+  replay_of: string | null
+  attempt: number | null
+  forks: RunFork[]
+  events: string[]
+  event_count: number
 }
 
 export interface ToolEntry {
