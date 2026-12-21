@@ -19,6 +19,7 @@ import {
 } from '../api/commands'
 import type { WorkflowEntry } from '../api/types'
 import { Badge, Btn, Empty, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
+import { WorkflowForm } from '../components/WorkflowForm'
 
 function triggerTone(type: string): 'ok' | 'warn' | 'error' | 'muted' | 'info' {
   if (type === 'cron') return 'info'
@@ -45,6 +46,10 @@ export function WorkflowsPage() {
   const [newSource, setNewSource] = useState('')
   const [opError, setOpError] = useState('')
   const [opNotice, setOpNotice] = useState('')
+  // 编辑器双视图：form=结构化表单（默认），raw=DSL 源文兜底。表单解析失败自动弹回源文。
+  const [editorMode, setEditorMode] = useState<'form' | 'raw'>('form')
+  const [formError, setFormError] = useState('')
+  const [formValid, setFormValid] = useState(true)
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: ['workflows'] })
@@ -83,7 +88,7 @@ export function WorkflowsPage() {
     onSuccess: async () => {
       setOpError('')
       setOpNotice(t('已删除 {{id}}', { id: editingId ?? '' }))
-      setEditingId(null)
+      closeEditor()
       await invalidate()
     },
     onError: (error) => {
@@ -152,6 +157,24 @@ export function WorkflowsPage() {
     setSource('')
     setOpError('')
     setOpNotice('')
+    setEditorMode('form')
+    setFormError('')
+    setFormValid(true)
+  }
+
+  // 关闭编辑/返回新建：编辑器状态一并复位
+  function closeEditor() {
+    setEditingId(null)
+    setSource('')
+    setEditorMode('form')
+    setFormError('')
+    setFormValid(true)
+  }
+
+  function switchMode(mode: 'form' | 'raw') {
+    if (mode === editorMode) return
+    setEditorMode(mode)
+    if (mode === 'form') setFormError('') // 仍不可解析时表单会自动弹回源文并重新置错
   }
 
   return (
@@ -220,40 +243,104 @@ export function WorkflowsPage() {
         {editing ? (
           <>
             <p className="mb-2 text-[11px] text-neutral-500">
-              {t('编辑即 DSL 全文替换；已载入当前源文，改完保存。revision {{rev}} 作为 if_revision 乐观并发依据。', { rev: editing.revision?.slice(0, 12) ?? '—' })}
+              {editorMode === 'form'
+                ? t('表单覆盖常用字段，保存时生成完整 DSL 源文（注释不保留）。revision {{rev}} 作为 if_revision 乐观并发依据。', { rev: editing.revision?.slice(0, 12) ?? '—' })
+                : t('编辑即 DSL 全文替换；已载入当前源文，改完保存。revision {{rev}} 作为 if_revision 乐观并发依据。', { rev: editing.revision?.slice(0, 12) ?? '—' })}
             </p>
+            <div className="mb-2 flex items-center gap-1.5">
+              <Btn tone={editorMode === 'form' ? 'primary' : 'ghost'} onClick={() => switchMode('form')}>
+                {t('表单')}
+              </Btn>
+              <Btn tone={editorMode === 'raw' ? 'primary' : 'ghost'} onClick={() => switchMode('raw')}>
+                {t('源文')}
+              </Btn>
+              {formError && <span className="text-[11px] text-red-400">{t('无法按表单编辑：{{msg}}', { msg: formError })}</span>}
+            </div>
             {editQuery.isError && <ErrorAlert>{errorText(editQuery.error)}</ErrorAlert>}
             {editQuery.isLoading && <Loading />}
-            <textarea
-              value={source}
-              rows={10}
-              onChange={(event) => setSource(event.target.value)}
-              className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 font-mono text-xs text-neutral-100"
-            />
+            {editorMode === 'form' ? (
+              <WorkflowForm
+                source={source}
+                idEditable={false}
+                onSourceChange={setSource}
+                onParseError={(message) => {
+                  setFormError(message)
+                  setEditorMode('raw')
+                  setFormValid(false)
+                }}
+                onValidityChange={(valid) => {
+                  setFormValid(valid)
+                  if (valid) setFormError('')
+                }}
+              />
+            ) : (
+              <textarea
+                value={source}
+                rows={10}
+                onChange={(event) => setSource(event.target.value)}
+                className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 font-mono text-xs text-neutral-100"
+              />
+            )}
             <div className="mt-2 flex items-center gap-2">
               <Btn
                 tone="primary"
-                disabled={updateMutation.isPending || editQuery.isLoading || editQuery.isError || source.trim() === ''}
+                disabled={
+                  updateMutation.isPending ||
+                  editQuery.isLoading ||
+                  editQuery.isError ||
+                  source.trim() === '' ||
+                  (editorMode === 'form' && !formValid)
+                }
                 onClick={() => updateMutation.mutate({ id: editing.id, revision: editing.revision })}
               >
                 {t('保存')}
               </Btn>
-              <Btn tone="ghost" onClick={() => setEditingId(null)}>{t('取消')}</Btn>
+              <Btn tone="ghost" onClick={() => closeEditor()}>{t('取消')}</Btn>
             </div>
           </>
         ) : (
           <>
-            <textarea
-              value={newSource}
-              rows={10}
-              placeholder={t('workflow DSL 全文（id / trigger / actions …）')}
-              onChange={(event) => setNewSource(event.target.value)}
-              className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 font-mono text-xs text-neutral-100"
-            />
+            <div className="mb-2 flex items-center gap-1.5">
+              <Btn tone={editorMode === 'form' ? 'primary' : 'ghost'} onClick={() => switchMode('form')}>
+                {t('表单')}
+              </Btn>
+              <Btn tone={editorMode === 'raw' ? 'primary' : 'ghost'} onClick={() => switchMode('raw')}>
+                {t('源文')}
+              </Btn>
+              {formError && <span className="text-[11px] text-red-400">{t('无法按表单编辑：{{msg}}', { msg: formError })}</span>}
+            </div>
+            {editorMode === 'form' ? (
+              <WorkflowForm
+                source={newSource}
+                idEditable
+                onSourceChange={setNewSource}
+                onParseError={(message) => {
+                  setFormError(message)
+                  setEditorMode('raw')
+                  setFormValid(false)
+                }}
+                onValidityChange={(valid) => {
+                  setFormValid(valid)
+                  if (valid) setFormError('')
+                }}
+              />
+            ) : (
+              <textarea
+                value={newSource}
+                rows={10}
+                placeholder={t('workflow DSL 全文（id / trigger / actions …）')}
+                onChange={(event) => setNewSource(event.target.value)}
+                className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 font-mono text-xs text-neutral-100"
+              />
+            )}
             <div className="mt-2">
               <Btn
                 tone="primary"
-                disabled={createMutation.isPending || newSource.trim() === ''}
+                disabled={
+                  createMutation.isPending ||
+                  newSource.trim() === '' ||
+                  (editorMode === 'form' && !formValid)
+                }
                 onClick={() => createMutation.mutate()}
               >
                 {t('创建')}
