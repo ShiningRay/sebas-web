@@ -4,9 +4,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { skillsList, skillsView } from '../api/commands'
+import { Markdown } from '../components/Markdown'
 import { Badge, Empty, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
 
 export function SkillsPage() {
@@ -78,16 +77,10 @@ export function SkillsPage() {
               {viewQuery.data!.locked && <Badge tone="warn">locked</Badge>}
               <code className="text-[11px] text-neutral-500">{viewQuery.data!.path}</code>
             </div>
-            {/* Markdown 渲染（2026-12-18 用户要求）：react-markdown 默认不透传原生
-                HTML，技能文件内容无注入面；GFM 管表格/删除线/任务列表。 */}
-            <div className="max-h-[52vh] overflow-auto rounded bg-neutral-950 px-2.5 py-2 text-[11px] leading-relaxed text-neutral-200 [&_a]:text-emerald-400 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-neutral-700 [&_blockquote]:pl-2 [&_code]:rounded [&_code]:bg-neutral-800 [&_code]:px-1 [&_h1]:mt-2 [&_h1]:text-sm [&_h1]:font-semibold [&_h1]:text-neutral-100 [&_h2]:mt-2 [&_h2]:text-xs [&_h2]:font-semibold [&_h2]:text-neutral-100 [&_h3]:mt-1.5 [&_h3]:text-xs [&_h3]:font-semibold [&_li]:ml-3 [&_ol>li]:list-decimal [&_p]:my-1 [&_pre]:my-1 [&_pre]:overflow-auto [&_pre]:rounded [&_pre]:bg-neutral-900 [&_pre]:p-2 [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_table]:w-full [&_td]:border [&_td]:border-neutral-700 [&_td]:px-1.5 [&_th]:border [&_th]:border-neutral-700 [&_th]:px-1.5 [&_ul>li]:list-disc">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={{ a: (props) => <a {...props} target="_blank" rel="noreferrer" /> }}
-              >
-                {viewQuery.data!.body}
-              </ReactMarkdown>
-            </div>
+            {/* 正文走共享 Markdown 基座（components/Markdown.tsx），容器样式本页自带。 */}
+            <Markdown className="max-h-[52vh] overflow-auto rounded bg-neutral-950 px-2.5 py-2 text-[11px] leading-relaxed text-neutral-200">
+              {viewQuery.data!.body}
+            </Markdown>
             <details>
               <summary className="cursor-pointer text-xs text-neutral-400">front_matter</summary>
               <pre className="mt-1 max-h-40 overflow-auto rounded bg-neutral-950 px-2 py-1.5 text-[11px] text-neutral-300">

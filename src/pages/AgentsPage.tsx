@@ -8,35 +8,16 @@ import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router-dom'
-import { agentsCreate, agentsList, agentsUpdate, templatesList } from '../api/commands'
+import { agentsCreate, agentsList, agentsUpdate, templatesList, toolsList } from '../api/commands'
 import type { AgentCreateInput } from '../api/commands'
 import type { AgentEntry } from '../api/types'
 import { agentPatchOf, categoryTree, AGENT_EDIT_FIELDS, modelGroupsOf } from '../lib/semantics'
 import { TagInput } from '../components/TagInput'
 import { Badge, Btn, Empty, ErrorAlert, FieldTag, Loading, Panel, errorText } from '../components/ui'
+import { ToolPicker } from '../components/ToolPicker'
+import { AgentAvatar } from '../components/AgentAvatar'
 
 const PAGE_QUERY = ['agents'] as const
-
-function Avatar({ agent }: { agent: AgentEntry }) {
-  if (agent.avatar_kind === 'emoji') {
-    return <span className="flex h-7 w-7 items-center justify-center rounded-full bg-neutral-800 text-base">{agent.avatar}</span>
-  }
-  if (agent.avatar_kind === 'url') {
-    return (
-      <img
-        src={String(agent.avatar)}
-        alt={`${agent.id} avatar`}
-        loading="lazy"
-        className="h-7 w-7 rounded-full border border-neutral-700 object-cover"
-      />
-    )
-  }
-  return (
-    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-neutral-800 text-xs text-neutral-400">
-      {(agent.display_name || agent.id || '·').slice(0, 1).toUpperCase()}
-    </span>
-  )
-}
 
 interface FormState {
   agent_id: string
@@ -57,11 +38,15 @@ export function AgentsPage() {
   const queryClient = useQueryClient()
   const agentsQuery = useQuery({ queryKey: PAGE_QUERY, queryFn: agentsList })
   const templatesQuery = useQuery({ queryKey: ['templates'], queryFn: templatesList, retry: false })
+  const toolsQuery = useQuery({ queryKey: ['tools'], queryFn: () => toolsList(), retry: false })
 
   const [editingId, setEditingId] = useState<string | null>(null) // null = 新建模式
   const [form, setForm] = useState<FormState>(EMPTY_FORM)
   const [formError, setFormError] = useState('')
   const [modelCustom, setModelCustom] = useState(false)
+  // 工具白名单勾选态（ToolPicker）：仅编辑态使用
+  const [toolAll, setToolAll] = useState(false)
+  const [toolSelected, setToolSelected] = useState<string[]>([])
   // 新建/编辑表单走模态框：打开时挂 Esc 关闭，窄屏限高滚动（原型 a5243621 教训）。
   const [formOpen, setFormOpen] = useState(false)
 
@@ -97,7 +82,7 @@ export function AgentsPage() {
         return agentsCreate(body)
       }
       const original = agents.find((agent) => agent.id === editingId)
-      const built = agentPatchOf(original ?? { id: editingId } as AgentEntry, form)
+      const built = agentPatchOf(original ?? { id: editingId } as AgentEntry, { ...form, tools_allow: toolAll ? ['*'] : toolSelected })
       if ('error' in built) throw new Error(built.error)
       return agentsUpdate({ agent_id: editingId, patch: built.patch })
     },
@@ -125,6 +110,10 @@ export function AgentsPage() {
       tags: (agent.tags ?? []).join(', '),
       avatar: agent.avatar ?? '',
     })
+    // null = 未设置（缺省全集）与 ["*"] 生效面相同，统一显示为全选态
+    const allow = agent.tools?.allow ?? ['*']
+    setToolAll(allow.includes('*'))
+    setToolSelected(allow.filter((name) => name !== '*'))
     setFormError('')
     setFormOpen(true)
   }
@@ -162,7 +151,7 @@ export function AgentsPage() {
                       className="flex w-full flex-col rounded border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-left transition-colors hover:bg-neutral-800"
                     >
                       <div className="flex w-full items-center gap-2">
-                        <Avatar agent={agent} />
+                        <AgentAvatar agent={agent} />
                         <strong className="min-w-0 flex-1 truncate text-sm text-neutral-100">
                           {agent.display_name || agent.id}
                         </strong>
@@ -332,6 +321,19 @@ export function AgentsPage() {
               className="mt-1 w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-xs text-neutral-100 disabled:opacity-50"
             />
           </label>
+          {!isCreating && (
+            <div className="block text-xs text-neutral-400">
+              {t('工具白名单')}
+              <ToolPicker
+                tools={toolsQuery.data?.tools ?? []}
+                all={toolAll}
+                selected={toolSelected}
+                onChange={(all, selected) => { setToolAll(all); setToolSelected(selected) }}
+                loading={toolsQuery.isLoading}
+                error={toolsQuery.isError ? toolsQuery.error : undefined}
+              />
+            </div>
+          )}
           <div className="flex items-center gap-2 pt-1">
             <Btn type="submit" tone="primary" disabled={saveMutation.isPending}>
               {saveMutation.isPending ? t('提交中…') : isCreating ? t('创建') : t('保存')}

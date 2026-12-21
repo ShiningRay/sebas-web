@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { sessionsArchive, sessionsDormant, sessionsGc, sessionsList, sessionsRead } from '../api/commands'
 import type { SessionEntry, SubmissionRecord, TranscriptEntry } from '../api/types'
+import { Markdown } from '../components/Markdown'
 import {
   SubmissionTracker,
   isTuiSession,
@@ -48,6 +49,14 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
   const [hasMore, setHasMore] = useState(false)
   const [transcriptError, setTranscriptError] = useState('')
   const [opsError, setOpsError] = useState('')
+  // ---- 转录面板滚动语义（2026-12-20 用户裁决）----
+  // 打开/切换会话自动滚底；持续来新消息时贴底跟随；用户上翻离开底部则停止
+  // 跟随并显示「跳到最新」浮层箭头（带未读新条目数），点击即回底部。
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [atBottom, setAtBottom] = useState(true)
+  const [freshCount, setFreshCount] = useState(0)
+  // cursor 的 ref 镜像：轮询 interval 不因 cursor 变化重建，闭包读 ref 拿最新值。
+  const cursorRef = useRef<number | null>(null)
 
   // 默认会话：数据到达后自动选中列表第一条（运行中 → fork → 归档顺序的
   // 第一个非空分区），省一次空态点击；用户显式选择后不再自动改选。
@@ -58,7 +67,9 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
     }
   }, [firstSession, selected])
 
-  // 选中后加载转录（快照 + 分页游标）。
+  // 选中后加载转录（快照 + 分页游标）。增量响应按响应到达序并发对账时可能
+  // 乱序：带 after_cursor 的追加在 setTranscript 前校验该响应仍晚于当前游标，
+  // 过期响应（慢于更新响应到达）直接丢弃，不重复追加。
   const loadTranscript = useCallback(
     async (key: string, archived: boolean, afterCursor: number | null) => {
       try {
@@ -71,9 +82,18 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
         const incoming = (payload.entries ?? []).map((entry) =>
           typeof entry === 'string' ? (JSON.parse(entry) as TranscriptEntry) : entry,
         )
+        if (afterCursor !== null && !archived) {
+          // 增量响应乱序防护：全部条目都不晚于当前游标（含空响应）即过期丢弃，
+          // 避免慢响应把新条目重复追加一遍。
+          const stale = cursorRef.current !== null && incoming.every((entry) => typeof entry.cursor !== 'number' || entry.cursor <= cursorRef.current!)
+          if (stale) return
+        }
         setTranscript((prev) => (afterCursor === null ? incoming : [...prev, ...incoming]))
         const last = incoming.at(-1)
-        if (last && typeof last.cursor === 'number') setCursor(last.cursor)
+        if (last && typeof last.cursor === 'number') {
+          cursorRef.current = last.cursor
+          setCursor(last.cursor)
+        }
         setHasMore(payload.has_more === true)
         setTranscriptError('')
       } catch (error) {
@@ -87,10 +107,54 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
     const archived = entry.status === 'archived'
     setSelected({ key: entry.session_key, archived })
     setTranscript([])
+    cursorRef.current = null
     setCursor(null)
     setHasMore(false)
     setTranscriptError('')
+    // 切会话即视为「要看最新」：重置贴底态并清未读计数，首次转录到达后滚底。
+    setAtBottom(true)
+    setFreshCount(0)
+    setBusy(null) // 工作中状态只属于当前选中会话，切走即清
   }
+
+  // ---- 滚动语义三件套 ----
+  const AT_BOTTOM_EPSILON = 40
+  function scrollToBottom(smooth = false) {
+    const el = scrollRef.current
+    if (!el) return
+    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
+  }
+  function handleTranscriptScroll() {
+    const el = scrollRef.current
+    if (!el) return
+    setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < AT_BOTTOM_EPSILON)
+  }
+
+  const visible = transcript.slice(-VIRTUAL_THRESHOLD)
+  const dropped = transcript.length - visible.length
+
+  // 打开/切换会话滚底 + 新条目贴底跟随：key 变化重置基准（首条到达即滚底）；
+  // 之后每批新条目——贴底则跟随到底，未贴底则累加箭头上的未读计数。
+  const prevKeyRef = useRef<string | null>(null)
+  const prevVisibleRef = useRef(0)
+  useEffect(() => {
+    const key = selected?.key ?? null
+    const count = visible.length
+    if (key !== prevKeyRef.current) {
+      prevKeyRef.current = key
+      prevVisibleRef.current = count
+      if (count > 0) scrollToBottom()
+      return
+    }
+    if (count > prevVisibleRef.current) {
+      const added = count - prevVisibleRef.current
+      prevVisibleRef.current = count
+      if (atBottom) scrollToBottom()
+      else setFreshCount((n) => n + added)
+      return
+    }
+    if (count < prevVisibleRef.current) prevVisibleRef.current = count
+  }, [selected, visible.length, atBottom])
 
   // 选中会话变化（含首屏自动选中与显式点击）即拉取转录。原实现只在显式点击
   // 与 SSE 对账时拉，自动选中路径漏拉——面板停在「没有转录条目」，直到下一次
@@ -100,13 +164,65 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
   }, [selected, loadTranscript])
 
   // SSE 批次到达 → 对账当前会话（SSE 只作提示，权威仍是查询）。
+  // 同时驱动工作中状态条：batch.started/settled 圈定批次生命周期，
+  // llm.request.started/completed/failed 细化到「正在调用 <provider/model>…」。
+  // 结束事件丢失（断线）由 120s 硬超时兜底回 idle，不长期卡「工作中」。
+  const [busy, setBusy] = useState<{ model: string | null; since: number } | null>(null)
   useEffect(() => {
-    const unsubscribe = eventFeed.addBatchListener(() => {
-      if (selected) void loadTranscript(selected.key, selected.archived, cursor)
+    const unsubscribe = eventFeed.addBatchListener((events) => {
+      if (selected) {
+        void loadTranscript(selected.key, selected.archived, cursorRef.current)
+        const key = selected.key
+        for (const event of events) {
+          const payload = (event.parsed as { payload?: Record<string, unknown> } | null)?.payload
+          if (String(payload?.session_key ?? '') !== key) continue
+          const now = Date.now()
+          switch (event.type) {
+            case 'event.batch.started':
+              setBusy((current) => current ?? { model: null, since: now })
+              break
+            case 'event.llm.request.started': {
+              const provider = String(payload?.provider ?? '')
+              const model = String(payload?.model ?? '')
+              const label = provider && model ? `${provider}/${model}` : model || null
+              setBusy((current) => (current ? { ...current, model: label } : { model: label, since: now }))
+              break
+            }
+            case 'event.llm.request.completed':
+            case 'event.llm.request.failed':
+              // 多轮工具循环内每轮 completed 只把「调用模型」降回「处理中」，
+              // 状态条保持到批次收口（batch.settled），不逐轮闪灭。
+              setBusy((current) => (current ? { ...current, model: null } : current))
+              break
+            case 'event.batch.settled':
+              setBusy(null)
+              break
+          }
+        }
+      }
       void queryClient.invalidateQueries({ queryKey: ['sessions'] })
     })
     return unsubscribe
-  }, [selected, cursor, loadTranscript, queryClient])
+  }, [selected, loadTranscript, queryClient])
+
+  // 工作中状态硬超时：结束事件丢失（SSE 断线等）时 120s 后回 idle。
+  useEffect(() => {
+    if (!busy) return
+    const timer = setTimeout(() => setBusy(null), 120_000)
+    return () => clearTimeout(timer)
+  }, [busy])
+
+  // 轮询兜底（3s 增量对账）：事件链任何一环失效（SSE 断线、事件未发布、
+  // 批次判定失灵）时，选中会话的新消息仍能在秒级出现，不依赖 SSE 完好。
+  // interval 不随 cursor 重建；闭包经 cursorRef 读最新游标。归档会话整份
+  // 回放无增量语义，不轮询。
+  useEffect(() => {
+    if (!selected || selected.archived) return
+    const timer = setInterval(() => {
+      void loadTranscript(selected.key, false, cursorRef.current)
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [selected, loadTranscript])
 
   // 生命周期操作（token 闸后；服务端错误原文回显）。
   const archiveMutation = useMutation({
@@ -179,8 +295,6 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
     )
   }
 
-  const visible = transcript.slice(-VIRTUAL_THRESHOLD)
-  const dropped = transcript.length - visible.length
 
   return (
     <div className="grid gap-3 lg:grid-cols-[320px_1fr]">
@@ -258,7 +372,8 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
                 )}
               </div>
               {transcriptError && <ErrorAlert>{transcriptError}</ErrorAlert>}
-              <div className="h-[46vh] overflow-auto rounded bg-neutral-950 px-3 py-2">
+              <div className="relative">
+                <div ref={scrollRef} onScroll={handleTranscriptScroll} className="h-[46vh] overflow-auto rounded bg-neutral-950 px-3 py-2">
                 {visible.length === 0 ? (
                   <Empty>{t('没有转录条目')}</Empty>
                 ) : (
@@ -280,23 +395,56 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
                         ) : (
                           <ChatAvatar agent={agent} name={agentName} />
                         )}
-                        <div className={`flex max-w-[85%] flex-col gap-0.5 ${isUser ? 'items-end' : 'items-start'}`}>
+                        {/* min-w-0：fenced code nowrap 后 min-content 可能远宽于 85% 上限，
+                            不放开收缩就会顶爆气泡列，转录区出现横向溢出。 */}
+                        <div className={`flex min-w-0 max-w-[85%] flex-col gap-0.5 ${isUser ? 'items-end' : 'items-start'}`}>
                           <div className={`flex items-center gap-2 text-[11px] text-neutral-500 ${isUser ? 'flex-row-reverse' : ''}`}>
                             <span className="text-neutral-400">{isUser ? t('你') : agentName}</span>
                             <span>{entry.created_at}</span>
                           </div>
-                          <div
-                            className={`whitespace-pre-wrap break-words rounded-lg border px-2.5 py-1.5 text-xs ${
+                          {/* 聊天正文 Markdown（2026-12-21 用户要求，双侧行为一致）：
+                              容器保留 whitespace-pre-wrap——mdast 段落文本节点带真实
+                              换行符，用户手敲的单换行不塌行。fenced code 的 pre 必须
+                              显式覆写成 pre-wrap（UA 默认 white-space:pre 为 nowrap，
+                              min-content 顶到行宽会沿 1fr 网格轨道逐层撑破面板——实测
+                              879px 卡片溢出 717px 轨道，min-w-0 拦不住 intrinsic 传播）。
+                              overflow-wrap 用 anywhere 而非 break-words：紧凑 JSON 等
+                              无空格长 token（实测 min-content 700px）只有 anywhere 会
+                              把换行机会计入 min-content 计算，气泡才能真正收进轨道。 */}
+                          <Markdown
+                            className={`whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg border px-2.5 py-1.5 text-xs [&_pre]:whitespace-pre-wrap ${
                               isUser ? 'border-sky-800 bg-sky-950/60 text-neutral-100' : 'border-neutral-800 bg-neutral-900 text-neutral-200'
                             }`}
                           >
                             {entry.content}
-                          </div>
+                          </Markdown>
                         </div>
                       </div>
                     </div>
                     )
                   })
+                )}
+                {busy && (
+                  <div className="flex items-center gap-2 py-1.5 pl-1 text-[11px] text-neutral-400" aria-live="polite">
+                    <span aria-hidden className="animate-pulse text-emerald-400">▍</span>
+                    <span>
+                      {busy.model ? t('正在调用 {{model}}…', { model: busy.model }) : t('正在处理…')}
+                    </span>
+                  </div>
+                )}
+                </div>
+                {!atBottom && visible.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => scrollToBottom(true)}
+                    aria-label={t('跳到最新')}
+                    title={freshCount > 0 ? t('{{n}} 条新消息', { n: freshCount }) : undefined}
+                    className="absolute bottom-3 right-4 flex items-center gap-1.5 rounded-full border border-neutral-700 bg-neutral-900/90 px-2.5 py-1.5 text-xs text-neutral-200 shadow-lg transition-colors hover:bg-neutral-800"
+                  >
+                    <span aria-hidden>↓</span>
+                    {t('跳到最新')}
+                    {freshCount > 0 && <Badge tone="info">{freshCount}</Badge>}
+                  </button>
                 )}
               </div>
             </Panel>
