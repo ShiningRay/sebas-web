@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { sessionsArchive, sessionsDormant, sessionsGc, sessionsList, sessionsRead } from '../api/commands'
 import type { SessionEntry, SubmissionRecord, TranscriptEntry } from '../api/types'
+import { Markdown } from '../components/Markdown'
 import {
   SubmissionTracker,
   isTuiSession,
@@ -394,18 +395,29 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
                         ) : (
                           <ChatAvatar agent={agent} name={agentName} />
                         )}
-                        <div className={`flex max-w-[85%] flex-col gap-0.5 ${isUser ? 'items-end' : 'items-start'}`}>
+                        {/* min-w-0：fenced code nowrap 后 min-content 可能远宽于 85% 上限，
+                            不放开收缩就会顶爆气泡列，转录区出现横向溢出。 */}
+                        <div className={`flex min-w-0 max-w-[85%] flex-col gap-0.5 ${isUser ? 'items-end' : 'items-start'}`}>
                           <div className={`flex items-center gap-2 text-[11px] text-neutral-500 ${isUser ? 'flex-row-reverse' : ''}`}>
                             <span className="text-neutral-400">{isUser ? t('你') : agentName}</span>
                             <span>{entry.created_at}</span>
                           </div>
-                          <div
-                            className={`whitespace-pre-wrap break-words rounded-lg border px-2.5 py-1.5 text-xs ${
+                          {/* 聊天正文 Markdown（2026-12-21 用户要求，双侧行为一致）：
+                              容器保留 whitespace-pre-wrap——mdast 段落文本节点带真实
+                              换行符，用户手敲的单换行不塌行。fenced code 的 pre 必须
+                              显式覆写成 pre-wrap（UA 默认 white-space:pre 为 nowrap，
+                              min-content 顶到行宽会沿 1fr 网格轨道逐层撑破面板——实测
+                              879px 卡片溢出 717px 轨道，min-w-0 拦不住 intrinsic 传播）。
+                              overflow-wrap 用 anywhere 而非 break-words：紧凑 JSON 等
+                              无空格长 token（实测 min-content 700px）只有 anywhere 会
+                              把换行机会计入 min-content 计算，气泡才能真正收进轨道。 */}
+                          <Markdown
+                            className={`whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg border px-2.5 py-1.5 text-xs [&_pre]:whitespace-pre-wrap ${
                               isUser ? 'border-sky-800 bg-sky-950/60 text-neutral-100' : 'border-neutral-800 bg-neutral-900 text-neutral-200'
                             }`}
                           >
                             {entry.content}
-                          </div>
+                          </Markdown>
                         </div>
                       </div>
                     </div>
