@@ -19,6 +19,7 @@ import type {
   RemindersListPayload,
   PluginsListPayload,
   ProvidersListPayload,
+  RunsGetPayload,
   RunsListPayload,
   SessionEntry,
   SessionsListPayload,
@@ -276,7 +277,7 @@ export function runsList(state: string) {
 }
 
 export function runsGet(runId: string) {
-  return apiAuth<Record<string, unknown>>('/api/v1/runs.get', { params: { run_id: runId } })
+  return apiAuth<RunsGetPayload>('/api/v1/runs.get', { params: { run_id: runId } })
 }
 
 export function runsCancel(runId: string, force = false) {
