@@ -326,8 +326,11 @@ export function BindingsPage() {
           target: `agent:${workflow.agent ?? 'main'}`,
           type: 'default',
           deletable: false,
+          // 只读虚线不可选、无 20px 交互热区：避免叠在绑定边上时抢走点击/选择。
+          selectable: false,
+          interactionWidth: 0,
           markerEnd: { type: MarkerType.ArrowClosed },
-          style: { stroke: color, strokeDasharray: '6 4' },
+          style: { stroke: color, strokeDasharray: '6 4', pointerEvents: 'none' },
           data: {
             kind: 'trigger',
             workflowId: String(workflow.id),
@@ -430,6 +433,7 @@ export function BindingsPage() {
             onEdgesChange={onEdgesChange}
             onConnect={onConnect}
             onEdgesDelete={onEdgesDelete}
+            deleteKeyCode={['Delete', 'Backspace']}
             isValidConnection={(connection) =>
               connection.source.startsWith('channel:') && connection.target.startsWith('agent:')
             }
