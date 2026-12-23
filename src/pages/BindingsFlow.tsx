@@ -56,13 +56,24 @@ function EdgeGlow({ path, pulse }: { path: string; pulse: EdgePulse }) {
 
 // 由 BindingsPage 注册为画布的 default 边类型：本画布的连线都是绑定边，都应能承载
 // 脉冲；不给边逐条标 type，免得新加的边漏掉。
-export function FlowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style }: EdgeProps<BindingEdge>) {
+export function FlowEdge({
+  id,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  markerEnd,
+  style,
+  interactionWidth,
+}: EdgeProps<BindingEdge>) {
   const [path] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
   const pulse = useSyncExternalStore(flowPulses.subscribe, () => flowPulses.edge(id))
   const reducedMotion = usePrefersReducedMotion()
   return (
     <>
-      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />
+      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} interactionWidth={interactionWidth} />
       {/* 两个兄弟元素各自带前缀：同值 key 会被 React 判为重复（2026-12-19 真机报错实证） */}
       {pulse && <EdgeGlow key={`glow-${pulse.at}`} path={path} pulse={pulse} />}
       {pulse && !reducedMotion && <FlowTraveller key={`dot-${pulse.at}`} path={path} dir={pulse.dir} />}

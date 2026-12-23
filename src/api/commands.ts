@@ -388,6 +388,8 @@ export interface AccountDetail {
   smtp_host?: string | null
   smtp_port?: number | null
   smtp_tls?: string | null
+  bot_username?: string | null
+  api_base_url?: string | null
   credential_refs: string[]
 }
 
@@ -411,7 +413,14 @@ export function accountAction(
 
 // 渠道账号创建（Q4，accounts-admin-write.md §4.2）：不接凭据——账号落盘后
 // health 报 missing，凭据经 accounts.rotate-credential 补齐后随重建启动。
-export function accountsCreate(input: { channel: string; account_id: string; platform?: string }) {
+export function accountsCreate(input: {
+  channel: string
+  account_id: string
+  platform?: string
+  bot_token?: string
+  bot_username?: string
+  api_base_url?: string
+}) {
   return apiWrite<{ channel: string; account_id: string; health: string; applied: boolean; degraded?: string[] }>(
     '/api/v1/accounts.create',
     input,
@@ -463,12 +472,15 @@ export interface OnboardingBeginPayload {
   expires_in: number
 }
 
-// poll 载荷：waiting|slow_down 为在途态，其余为终态（authorized 时后端已同步
-// 落地并回五态回执 + restart_required/degraded）。
+// poll 载荷：waiting|slow_down 为在途态；verification_required 等待
+// onboarding.verify 提交验证码（会话未收）；其余为终态（authorized 时后端已
+// 同步落地并回五态回执 + reload 三态 + restart_required/degraded）。
 export interface OnboardingPollPayload {
   status:
     | 'waiting'
     | 'slow_down'
+    | 'verification_required'
+    | 'polling'
     | 'denied'
     | 'expired'
     | 'failed'
@@ -483,6 +495,13 @@ export interface OnboardingPollPayload {
   notes?: string[]
   ok?: boolean
   retryable?: boolean
+  channel?: string
+  account_id?: string
+  verify_max?: number
+  verify_window?: number
+  verify_failure?: number
+  reload?: 'applied' | 'failed' | 'skipped'
+  reload_errors?: string[]
   restart_required?: string[]
   degraded?: string[]
 }
@@ -497,4 +516,9 @@ export function onboardingPoll(attemptId: string) {
 
 export function onboardingCancel(attemptId: string) {
   return apiWrite<OnboardingPollPayload>('/api/v1/onboarding.cancel', { attempt_id: attemptId })
+}
+
+// 验证码只在单次请求体流转：不落 localStorage、不进 URL、提交后立即清空输入框。
+export function onboardingVerify(attemptId: string, code: string) {
+  return apiWrite<OnboardingPollPayload>('/api/v1/onboarding.verify', { attempt_id: attemptId, code })
 }
