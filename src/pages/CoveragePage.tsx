@@ -19,7 +19,7 @@ const MATRIX: Row[] = [
   { view: '会话', commands: 'sessions.list（探针匿名）· read/lifecycle/dormant/archive/gc/steer（token）', status: 'token' },
   { view: '分身·合并', commands: 'fork / join（token）+ sessions.list 派生', status: 'token' },
   { view: '审批', commands: 'approvals.pending / approve / deny（token）', status: 'token' },
-  { view: '记忆', commands: 'projections.list / revoke', status: 'token', note: '受控投影；agent 记忆域未单独接线' },
+  { view: '记忆', commands: 'memory.list / read / status · memory.entries.list', status: 'token', note: '五层 Markdown + memory.save / note 索引；note 按 agent 过滤' },
   { view: '工作流', commands: 'workflows.list / create / update / delete / enable（token）', status: 'token', note: '触发器经工作流 DSL 定义' },
   { view: '运行', commands: 'runs.list / get（token）· runs.cancel / replay（token）', status: 'token' },
   { view: '日历', commands: 'commitments.list · reminders.list · today.view · workflows.list · agents.list · external.objects.list / collections.list / failures.list · external.sync.trigger / connectors.disable / collections.restore（token）', status: 'token', note: '五类来源月历摊平 + 外部日历连接器面板（状态 / 失败 / 停用恢复 / 手动同步；连接器本身在服务端配置文件声明）；cron 按后端 UTC 语义前端展开' },

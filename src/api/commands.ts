@@ -15,6 +15,10 @@ import type {
   ExternalCollectionsListPayload,
   ExternalFailuresListPayload,
   ExternalObjectsListPayload,
+  MemoryEntriesListPayload,
+  MemoryListPayload,
+  MemoryReadPayload,
+  MemoryStatusPayload,
   ModelsListPayload,
   RemindersListPayload,
   PluginsListPayload,
@@ -535,4 +539,43 @@ export function onboardingCancel(attemptId: string) {
 // 验证码只在单次请求体流转：不落 localStorage、不进 URL、提交后立即清空输入框。
 export function onboardingVerify(attemptId: string, code: string) {
   return apiWrite<OnboardingPollPayload>('/api/v1/onboarding.verify', { attempt_id: attemptId, code })
+}
+
+// ---- 记忆（M11.3-WP5 memory.* + memory.entries.list；均 token 闸后）----
+
+export function memoryList(agentId: string) {
+  return apiAuth<MemoryListPayload>('/api/v1/memory.list', {
+    params: { agent_id: agentId },
+  })
+}
+
+export function memoryRead(input: { agent_id: string; layer: string; date?: string }) {
+  return apiAuth<MemoryReadPayload>('/api/v1/memory.read', {
+    params: {
+      agent_id: input.agent_id,
+      layer: input.layer,
+      ...(input.date ? { date: input.date } : {}),
+    },
+  })
+}
+
+export function memoryStatus(agentId: string) {
+  return apiAuth<MemoryStatusPayload>('/api/v1/memory.status', {
+    params: { agent_id: agentId },
+  })
+}
+
+export function memoryEntriesList(input: {
+  agent_id: string
+  query?: string
+  kind?: string
+  limit?: number
+  offset?: number
+}) {
+  const params: Record<string, string | number> = { agent_id: input.agent_id }
+  if (input.query) params.query = input.query
+  if (input.kind) params.kind = input.kind
+  if (input.limit !== undefined) params.limit = input.limit
+  if (input.offset !== undefined) params.offset = input.offset
+  return apiAuth<MemoryEntriesListPayload>('/api/v1/memory.entries.list', { params })
 }
