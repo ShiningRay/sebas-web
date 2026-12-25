@@ -638,4 +638,49 @@ export const en: Record<string, string> = {
   '文件路径（gateway 本机可读）': 'File path (readable on the gateway host)',
   '环境变量名（gateway 进程中已设置）': 'Environment variable name (set in the gateway process)',
   'verification_required': 'verification required',
+  '可见': 'Visible',
+  '已排除': 'Excluded',
+  '原因未暴露': 'Reason not exposed',
+  '状态未暴露': 'State not exposed',
+  'transport 未暴露': 'transport not exposed',
+  '已禁用': 'Disabled',
+  'enabled 未暴露': 'enabled not exposed',
+  'generation {{generation}}': 'generation {{generation}}',
+  '协议版本': 'Protocol version',
+  '延迟 (ms)': 'Latency (ms)',
+  '最近错误': 'Last error',
+  '重连次数': 'Reconnect attempts',
+  '目录数量': 'Catalog counts',
+  '资源': 'Resources',
+  '提示词': 'Prompts',
+  '发现错误': 'Discovery errors',
+  'MCP Client · 当前 generation {{generation}}': 'MCP Client · current generation {{generation}}',
+  'MCP Client 只读视图': 'MCP Client read-only view',
+  '只读管理面：配置是唯一真相；浏览器只访问 admin HTTP，不直连 IPC / SQLite / 外部 MCP server，无启停或写入口。':
+    'Read-only admin view: config is the only write truth; the browser only uses admin HTTP and never connects directly to IPC, SQLite, or an external MCP server. There are no start/stop or write controls.',
+  '服务端不可用（unavailable）：未展示空态、0 或 healthy 值。':
+    'Server unavailable: no empty state, zero, or healthy value is shown.',
+  '存在非 ready server（如 degraded/disabled）；目录数量是当前 generation 的实际值，不代表健康。':
+    'One or more servers are not ready (e.g. degraded/disabled); catalog counts are current-generation values and do not imply health.',
+  '未配置 MCP Client server（generation {{generation}}）':
+    'No MCP Client servers configured (generation {{generation}})',
+  'MCP 桥接工具 · 只读表（generation {{generation}}）':
+    'MCP bridged tools · read-only (generation {{generation}})',
+  'MCP 桥接工具 · 只读表': 'MCP bridged tools · read-only',
+  '工具目录不可用（unavailable）：未展示空表或伪造可见性。':
+    'Tool catalog unavailable: no empty table or fabricated visibility is shown.',
+  '当前 generation 没有可桥接的 MCP 工具':
+    'No bridged MCP tools in the current generation',
+  '工具全名': 'Full tool name',
+  '来源 server': 'Source server',
+  '审批策略': 'Approval policy',
+  'schema 摘要': 'Schema summary',
+  '可见性 / 排除原因': 'Visibility / exclusion reason',
+  'MCP 工具默认 default-deny：仅当目标 Agent 的 tools.allow 精确列出工具全名时才可调用；本表只展示当前 generation 桥接投影与排除原因。':
+    'MCP tools are default-deny: an agent can call one only when tools.allow lists its exact full name; this table shows the current-generation bridge projection and exclusion reasons.',
+  '审批策略未暴露': 'Approval policy not exposed',
+  '可见性未暴露': 'Visibility not exposed',
+  '发现错误未暴露': 'Discovery errors not exposed',
+  '风险未暴露': 'Risk not exposed',
+  '只读视图；写侧另案': 'Read-only view; write side is a separate proposal',
 }
