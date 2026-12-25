@@ -18,6 +18,7 @@ import {
   type OnboardingBeginPayload,
   type OnboardingPollPayload,
 } from '../api/commands'
+import { AccountPeers } from '../components/AccountPeers'
 import { Badge, Btn, Empty, ErrorAlert, Loading, Panel, Switch, errorText } from '../components/ui'
 
 // health 取值域见 accounts_admin.cr：online/offline/degraded/disabled/unbound。
@@ -561,6 +562,7 @@ function AccountDetailPanel({ channel, accountId }: { channel: string; accountId
           </div>
         ))}
       </dl>
+      <AccountPeers channel={channel} accountId={accountId} />
       <p className="text-[10px] text-neutral-600">{t('凭据值存 vault，不回显。')}</p>
     </div>
   )

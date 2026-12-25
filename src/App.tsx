@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { useTranslation } from 'react-i18next'
 import { currentLocale, setLocale } from './i18n'
 import { eventFeed } from './lib/sse'
+import { agentActivityFeed } from './lib/agentActivityFeed'
 import { hasToken, setToken, subscribeToken } from './lib/api'
 import { approvalsPending } from './api/commands'
 import { AgentsPage } from './pages/AgentsPage'
@@ -343,6 +344,9 @@ function TokenGate() {
 }
 
 export function AppShell() {
+  // Agent 在途状态跟踪（内部复用共享 eventFeed，随 AppShell 生命周期启停）
+  useEffect(() => agentActivityFeed.start(), [])
+
   // SSE 批次 → 失效相关查询（审批/会话/智能体/运行），保持与零构建面板同口径。
   useEffect(() => {
     const unsubscribe = eventFeed.addBatchListener((events) => {

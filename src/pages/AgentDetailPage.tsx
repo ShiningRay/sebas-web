@@ -17,6 +17,7 @@ import { TagInput } from '../components/TagInput'
 import { Badge, Btn, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
 import { ToolPicker } from '../components/ToolPicker'
 import { AgentAvatar } from '../components/AgentAvatar'
+import { AgentActivityBadge } from '../components/AgentActivityBadge'
 import { ApprovalsPage } from './ApprovalsPage'
 import { ForksPage } from './ForksPage'
 import { MemoryPage } from './MemoryPage'
@@ -160,6 +161,7 @@ export function AgentDetailPage() {
         <strong className="text-sm text-neutral-100">{agent.display_name || agent.id}</strong>
         <code className="text-[11px] text-neutral-500">{String(agent.id)}</code>
         {agent.model && <Badge tone="muted">{String(agent.model)}</Badge>}
+        <AgentActivityBadge agentId={agentId} />
         <Btn tone="ghost" className="ml-auto" onClick={() => navigate('/agents')}>
           {t('返回列表')}
         </Btn>

@@ -16,6 +16,7 @@ import { TagInput } from '../components/TagInput'
 import { Badge, Btn, Empty, ErrorAlert, FieldTag, Loading, Panel, errorText } from '../components/ui'
 import { ToolPicker } from '../components/ToolPicker'
 import { AgentAvatar } from '../components/AgentAvatar'
+import { AgentActivityBadge } from '../components/AgentActivityBadge'
 
 const PAGE_QUERY = ['agents'] as const
 
@@ -155,6 +156,7 @@ export function AgentsPage() {
                         <strong className="min-w-0 flex-1 truncate text-sm text-neutral-100">
                           {agent.display_name || agent.id}
                         </strong>
+                        <AgentActivityBadge agentId={agent.id} />
                         <code className="shrink-0 text-[11px] text-neutral-500">{agent.model}</code>
                         <Btn
                           tone="ghost"
