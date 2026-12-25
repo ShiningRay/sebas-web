@@ -9,9 +9,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { sessionsArchive, sessionsDormant, sessionsGc, sessionsList, sessionsRead } from '../api/commands'
+import { approvalsPending, sessionsArchive, sessionsDormant, sessionsGc, sessionsList, sessionsRead } from '../api/commands'
 import type { SessionEntry, SubmissionRecord, TranscriptEntry } from '../api/types'
 import { Markdown } from '../components/Markdown'
+import { OtherApprovalsBanner, SessionApprovalsList } from '../components/SessionApprovals'
+import { countApprovalsByRunId, partitionApprovalsForSession } from '../lib/approvals'
 import {
   SubmissionTracker,
   isTuiSession,
@@ -19,6 +21,7 @@ import {
   submissionView,
 } from '../lib/semantics'
 import { eventFeed } from '../lib/sse'
+import { useSessionActivity } from '../lib/useAgentActivity'
 import { relativeTime, sessionLabel, sessionMeta } from '../lib/sessionLabel'
 import { Badge, Btn, Empty, ErrorAlert, Loading, Panel, errorText } from '../components/ui'
 
@@ -40,10 +43,16 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const listQuery = useQuery({ queryKey: ['sessions', agentFilter ?? null], queryFn: () => sessionsList(undefined, agentFilter) })
+  // 待决审批：与顶栏角标 / ApprovalsPage 共用 queryKey ['approvals']（SSE event.approval.*
+  // 由 App.tsx 统一 invalidate），3s 轮询兜底与转录轮询同频；只在会话页挂载时开启。
+  const approvalsQuery = useQuery({ queryKey: ['approvals'], queryFn: approvalsPending, refetchInterval: 3000 })
   const entries = listQuery.data?.entries ?? []
   const partitions = partitionSessions(entries)
 
   const [selected, setSelected] = useState<{ key: string; archived: boolean } | null>(null)
+  const pendingApprovals = approvalsQuery.data?.pending ?? []
+  const approvalCounts = countApprovalsByRunId(pendingApprovals)
+  const sessionApprovals = partitionApprovalsForSession(pendingApprovals, selected?.key ?? null)
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([])
   const [cursor, setCursor] = useState<number | null>(null)
   const [hasMore, setHasMore] = useState(false)
@@ -114,7 +123,6 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
     // 切会话即视为「要看最新」：重置贴底态并清未读计数，首次转录到达后滚底。
     setAtBottom(true)
     setFreshCount(0)
-    setBusy(null) // 工作中状态只属于当前选中会话，切走即清
   }
 
   // ---- 滚动语义三件套 ----
@@ -156,6 +164,17 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
     if (count < prevVisibleRef.current) prevVisibleRef.current = count
   }, [selected, visible.length, atBottom])
 
+  // 当前会话出现新的待审批（SSE 或 3s 轮询到达）时自动滚底，确保卡片进入视野。
+  const prevApprovalIdsRef = useRef<Set<string>>(new Set())
+  const currentApprovalKey = sessionApprovals.current.map((item) => item.id).join(',')
+  useEffect(() => {
+    const ids = new Set(sessionApprovals.current.map((item) => item.id))
+    const hasNew = [...ids].some((id) => !prevApprovalIdsRef.current.has(id))
+    prevApprovalIdsRef.current = ids
+    if (hasNew) scrollToBottom(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentApprovalKey])
+
   // 选中会话变化（含首屏自动选中与显式点击）即拉取转录。原实现只在显式点击
   // 与 SSE 对账时拉，自动选中路径漏拉——面板停在「没有转录条目」，直到下一次
   // 发送终态或 SSE 批次才补读，历史条目看起来像「突然出现」。
@@ -163,54 +182,22 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
     if (selected) void loadTranscript(selected.key, selected.archived, null)
   }, [selected, loadTranscript])
 
+  // 工作中状态条与列表圆点统一读共享 agentActivity store（同源、切会话随 key 自然切换）：
+  // 在途由 batch.started/settled + sessions.queue.get 对账确认；模型名由 llm.metrics.snapshot
+  // 轮询补充（HTTP SSE 收不到带 llm.metrics cap 的 llm.request.* 事件，旧分支因此从未触发）。
+  const sessionActivity = useSessionActivity(selected?.key ?? null)
+  const busy = sessionActivity ? { model: sessionActivity.model } : null
+
   // SSE 批次到达 → 对账当前会话（SSE 只作提示，权威仍是查询）。
-  // 同时驱动工作中状态条：batch.started/settled 圈定批次生命周期，
-  // llm.request.started/completed/failed 细化到「正在调用 <provider/model>…」。
-  // 结束事件丢失（断线）由 120s 硬超时兜底回 idle，不长期卡「工作中」。
-  const [busy, setBusy] = useState<{ model: string | null; since: number } | null>(null)
   useEffect(() => {
-    const unsubscribe = eventFeed.addBatchListener((events) => {
+    const unsubscribe = eventFeed.addBatchListener(() => {
       if (selected) {
         void loadTranscript(selected.key, selected.archived, cursorRef.current)
-        const key = selected.key
-        for (const event of events) {
-          const payload = (event.parsed as { payload?: Record<string, unknown> } | null)?.payload
-          if (String(payload?.session_key ?? '') !== key) continue
-          const now = Date.now()
-          switch (event.type) {
-            case 'event.batch.started':
-              setBusy((current) => current ?? { model: null, since: now })
-              break
-            case 'event.llm.request.started': {
-              const provider = String(payload?.provider ?? '')
-              const model = String(payload?.model ?? '')
-              const label = provider && model ? `${provider}/${model}` : model || null
-              setBusy((current) => (current ? { ...current, model: label } : { model: label, since: now }))
-              break
-            }
-            case 'event.llm.request.completed':
-            case 'event.llm.request.failed':
-              // 多轮工具循环内每轮 completed 只把「调用模型」降回「处理中」，
-              // 状态条保持到批次收口（batch.settled），不逐轮闪灭。
-              setBusy((current) => (current ? { ...current, model: null } : current))
-              break
-            case 'event.batch.settled':
-              setBusy(null)
-              break
-          }
-        }
       }
       void queryClient.invalidateQueries({ queryKey: ['sessions'] })
     })
     return unsubscribe
   }, [selected, loadTranscript, queryClient])
-
-  // 工作中状态硬超时：结束事件丢失（SSE 断线等）时 120s 后回 idle。
-  useEffect(() => {
-    if (!busy) return
-    const timer = setTimeout(() => setBusy(null), 120_000)
-    return () => clearTimeout(timer)
-  }, [busy])
 
   // 轮询兜底（3s 增量对账）：事件链任何一环失效（SSE 断线、事件未发布、
   // 批次判定失灵）时，选中会话的新消息仍能在秒级出现，不依赖 SSE 完好。
@@ -281,7 +268,17 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
                         : 'border-neutral-800 bg-neutral-900 hover:bg-neutral-800'
                     }`}
                   >
-                    <span className="block truncate text-xs text-neutral-100">{label.title}</span>
+                    <span className="flex items-center justify-between gap-2 text-xs text-neutral-100">
+                      <span className="truncate">{label.title}</span>
+                      <span className="flex shrink-0 items-center gap-1.5">
+                        {(approvalCounts.get(entry.session_key) ?? 0) > 0 && (
+                          <span title={t('该会话有待审批')}>
+                            <Badge tone="warn">⚑ {approvalCounts.get(entry.session_key)}</Badge>
+                          </span>
+                        )}
+                        <SessionRunningDot sessionKey={entry.session_key} />
+                      </span>
+                    </span>
                     <span className="block truncate text-[11px] text-neutral-500" title={entry.last_active_at}>
                       {meta.join(' · ')}
                     </span>
@@ -372,6 +369,11 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
                 )}
               </div>
               {transcriptError && <ErrorAlert>{transcriptError}</ErrorAlert>}
+              <OtherApprovalsBanner
+                others={sessionApprovals.others}
+                entries={entries}
+                onSelectSession={selectSession}
+              />
               <div className="relative">
                 <div ref={scrollRef} onScroll={handleTranscriptScroll} className="h-[46vh] overflow-auto rounded bg-neutral-950 px-3 py-2">
                 {visible.length === 0 ? (
@@ -424,6 +426,12 @@ export function SessionsPage({ agentFilter, agent }: { agentFilter?: string; age
                     )
                   })
                 )}
+                <SessionApprovalsList
+                  items={sessionApprovals.current}
+                  onDecided={() => {
+                    if (selected) void loadTranscript(selected.key, selected.archived, cursorRef.current)
+                  }}
+                />
                 {busy && (
                   <div className="flex items-center gap-2 py-1.5 pl-1 text-[11px] text-neutral-400" aria-live="polite">
                     <span aria-hidden className="animate-pulse text-emerald-400">▍</span>
@@ -623,6 +631,21 @@ function Composer({
         </>
       )}
     </Panel>
+  )
+}
+
+// 会话列表行的在途小绿点：与上方工作中状态条同一个 store，未选中会话在跑也能看见。
+function SessionRunningDot({ sessionKey }: { sessionKey: string }) {
+  const { t } = useTranslation()
+  const activity = useSessionActivity(sessionKey)
+  if (!activity) return null
+  return (
+    <span
+      role="status"
+      aria-label={t('正在处理…')}
+      title={activity.model ? t('正在调用 {{model}}…', { model: activity.model }) : t('正在处理…')}
+      className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-400"
+    />
   )
 }
 
