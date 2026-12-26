@@ -6,7 +6,7 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
-import { mcpBridgeToolsList, mcpServersList } from '../api/commands'
+import { mcpBridgeToolsList, mcpServerGet, mcpServersList } from '../api/commands'
 import type { McpBridgeToolEntry, McpSchemaSummary, McpServerEntry } from '../api/types'
 import { Badge, Empty, ErrorAlert, FieldTag, Loading, Panel, Row, errorText } from '../components/ui'
 
@@ -105,6 +105,13 @@ function ServerCard({ server }: { server: McpServerEntry }) {
   const { t } = useTranslation()
   const tone = STATE_TONES[server.state] ?? 'muted'
   const errors: string[] | undefined = server.discovery_errors
+  const detailQuery = useQuery({
+    queryKey: ['mcp', 'server', server.server_id],
+    queryFn: () => mcpServerGet(server.server_id),
+    retry: false,
+    refetchInterval: 15_000,
+  })
+  const config = detailQuery.data?.config
   return (
     <li className="rounded border border-neutral-800 bg-neutral-900/70 px-3 py-2">
       <div className="mb-1 flex flex-wrap items-center gap-2">
@@ -154,6 +161,59 @@ function ServerCard({ server }: { server: McpServerEntry }) {
             </ul>
           )}
         </Row>
+      </div>
+      <div className="mt-2 border-t border-neutral-800 pt-2">
+        <div className="mb-1 text-[11px] font-medium text-neutral-400">
+          {t('配置摘要（只读；不含 URL 与凭据）')}
+        </div>
+        {detailQuery.isLoading && <Loading />}
+        {detailQuery.isError && (
+          <>
+            <ErrorAlert>{errorText(detailQuery.error)}</ErrorAlert>
+            <p className="mt-1.5 text-[11px] text-amber-300/80">
+              {t('配置摘要不可用（unavailable）：未填默认值。')}
+            </p>
+          </>
+        )}
+        {detailQuery.data && config && (
+          <div className="grid gap-x-6 sm:grid-cols-2">
+            <Row label={t('工具策略')}>
+              <FieldTag value={config.tool_policy} />
+            </Row>
+            <Row label={t('调用超时 (ms)')}>
+              <FieldTag value={config.timeout_ms} />
+            </Row>
+            <Row label={t('最大并发调用')}>
+              <FieldTag value={config.max_concurrent_calls} />
+            </Row>
+            <Row label={t('最大响应字节')}>
+              <FieldTag value={config.max_response_bytes} />
+            </Row>
+            <Row label={t('空闲超时 (ms)')}>
+              <FieldTag value={config.idle_timeout_ms} label="不适用" />
+            </Row>
+            <Row label={t('认证')}>
+              {config.auth === null ? (
+                <FieldTag value={null} label="未配置" />
+              ) : (
+                <span className="inline-flex flex-wrap items-center gap-1">
+                  <Badge tone="info">{config.auth.mode}</Badge>
+                  <Badge tone={config.auth.configured ? 'ok' : 'muted'}>
+                    {config.auth.configured ? t('凭据已配置') : t('凭据未配置')}
+                  </Badge>
+                  <span className="text-[11px] text-neutral-400">
+                    {config.auth.scopes.length > 0
+                      ? config.auth.scopes.join(', ')
+                      : t('无 scopes')}
+                  </span>
+                </span>
+              )}
+            </Row>
+          </div>
+        )}
+        {detailQuery.data && !config && (
+          <FieldTag value={null} label="配置摘要未暴露" />
+        )}
       </div>
     </li>
   )
