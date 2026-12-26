@@ -34,6 +34,7 @@ import { AccountsPage } from './pages/AccountsPage'
 import { BindingsPage } from './pages/BindingsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { CoveragePage, NotWiredPage } from './pages/CoveragePage'
+import { McpPage } from './pages/McpPage'
 import { Badge, Btn, ErrorAlert } from './components/ui'
 
 const NAV_GROUPS: { label: string; items: { to: string; label: string; icon: string }[] }[] = [
@@ -249,15 +250,7 @@ function ShellRoutes() {
         <Route path="/tools" element={<ToolsPage />} />
         <Route path="/skills" element={<SkillsPage />} />
         <Route path="/plugins" element={<PluginsPage />} />
-        <Route
-          path="/mcp"
-          element={
-            <NotWiredPage
-              view={t('MCP')}
-              note={t('MCP 服务端独立挂载在 /mcp（streamable-http，契约 §9.1），不属于管理命令面；插件域里的 mcp 能力走插件视图。')}
-            />
-          }
-        />
+        <Route path="/mcp" element={<McpPage />} />
         <Route path="/metrics" element={<MetricsPage />} />
         <Route path="/models" element={<ModelsPage />} />
         {/* 旧 /config 已并入设置页，重定向保旧链接可用 */}

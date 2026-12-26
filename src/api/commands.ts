@@ -20,6 +20,9 @@ import type {
   MemoryReadPayload,
   MemoryStatusPayload,
   ModelsListPayload,
+  McpBridgeToolsListPayload,
+  McpServerGetPayload,
+  McpServersListPayload,
   RemindersListPayload,
   PluginsListPayload,
   ProvidersListPayload,
@@ -578,4 +581,25 @@ export function memoryEntriesList(input: {
   if (input.limit !== undefined) params.limit = input.limit
   if (input.offset !== undefined) params.offset = input.offset
   return apiAuth<MemoryEntriesListPayload>('/api/v1/memory.entries.list', { params })
+}
+
+// ---- MCP Client 只读管理面（M12-WP3 #1018）----
+// 仅 GET admin HTTP；token 闸后；不直连 IPC/SQLite/MCP server；无写命令。
+
+export function mcpServersList() {
+  return apiAuth<McpServersListPayload>('/api/v1/mcp.servers.list')
+}
+
+export function mcpServerGet(serverId: string) {
+  return apiAuth<McpServerGetPayload>(
+    '/api/v1/mcp.servers.get',
+    { params: { server_id: serverId } },
+  )
+}
+
+export function mcpBridgeToolsList(serverId?: string) {
+  return apiAuth<McpBridgeToolsListPayload>(
+    '/api/v1/mcp.bridge.tools.list',
+    serverId ? { params: { server_id: serverId } } : {},
+  )
 }

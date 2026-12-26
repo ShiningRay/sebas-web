@@ -33,7 +33,13 @@ const MATRIX: Row[] = [
   { view: '工具', commands: 'tools.list（token，turn 期真值 + allow 差集）', status: 'token' },
   { view: '技能', commands: 'skills.list / skills.view（token）', status: 'token' },
   { view: '插件', commands: 'plugins.list/get · validate/install/enable/disable/activate/rollback/uninstall（token）', status: 'token' },
-  { view: 'MCP', commands: '—（/mcp 独立挂载，非管理命令）', status: 'unwired', note: '提案态' },
+  {
+    view: 'MCP',
+    commands:
+      'mcp.servers.list/get · mcp.bridge.tools.list · mcp.calls.get（token，只读）· /mcp 服务端独立挂载',
+    status: 'token',
+    note: '只读视图；写侧另案',
+  },
   { view: '指标', commands: 'llm.metrics.snapshot（token，按会话）· metrics.scheduling（token）', status: 'token' },
   { view: '模型', commands: 'models.list / refresh / add / remove / enable · providers.list/get / create / update / delete / rotate-key（token）', status: 'token' },
   { view: '设置', commands: '本地 token 录入（localStorage 持久化）· config.reload · config.scheduling.get/validate/update/reset', status: 'partial', note: '通用配置编辑器不做（loader 单源校验）' },

@@ -521,3 +521,80 @@ export interface MemoryEntriesListPayload {
   truncated: boolean
   entries: MemoryEntry[]
 }
+
+// ---- MCP Client 只读管理面（M12-WP3 #1018；主仓契约 §8.1，2026-12-25）----
+// 所有字段只读；缺失字段显式 null，前端不得把 null/缺失写成 0 或 healthy。
+// config 仅安全白名单摘要（不含 env / URL / token_ref / client_id / 命令）。
+
+export interface McpAuthSummary {
+  configured: boolean
+  mode: string
+  scopes: string[]
+}
+
+export interface McpConfigSummary {
+  transport: string
+  enabled: boolean
+  tool_policy: string
+  timeout_ms: number
+  max_concurrent_calls: number
+  max_response_bytes: number
+  idle_timeout_ms: number | null
+  auth: McpAuthSummary | null
+}
+
+export interface McpServerEntry {
+  server_id: string
+  transport: string
+  enabled: boolean
+  state: string
+  protocol_version: string | null
+  latency_ms: number | null
+  last_error: string | null
+  tool_count: number
+  resource_count: number
+  template_count: number
+  prompt_count: number
+  generation: number
+  reconnect_attempts: number
+  discovery_errors: string[]
+}
+
+export interface McpServersListPayload {
+  generation: number
+  servers: McpServerEntry[]
+}
+
+export interface McpServerGetPayload extends McpServerEntry {
+  config: McpConfigSummary | null
+}
+
+export interface McpSchemaSummary {
+  type: string | null
+  properties: string[] | null
+  required: string[] | null
+  property_count: number | null
+  bytes: number | null
+  digest: string | null
+}
+
+export interface McpBridgeToolEntry {
+  name: string
+  server_id: string | null
+  remote_name: string | null
+  kind: 'remote' | 'generic' | string
+  source: string
+  risk: string | null
+  replay: string | null
+  side_effect: string | null
+  approval_required: boolean | null
+  approval_policy: string | null
+  schema_summary: McpSchemaSummary | null
+  visible: boolean | null
+  excluded_reason: string | null
+}
+
+export interface McpBridgeToolsListPayload {
+  generation: number
+  tools: McpBridgeToolEntry[]
+}
