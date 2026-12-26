@@ -16,6 +16,9 @@ import type {
   ExternalFailuresListPayload,
   ExternalObjectsListPayload,
   ModelsListPayload,
+  McpBridgeToolsListPayload,
+  McpServerGetPayload,
+  McpServersListPayload,
   RemindersListPayload,
   PluginsListPayload,
   ProvidersListPayload,
@@ -535,4 +538,25 @@ export function onboardingCancel(attemptId: string) {
 // 验证码只在单次请求体流转：不落 localStorage、不进 URL、提交后立即清空输入框。
 export function onboardingVerify(attemptId: string, code: string) {
   return apiWrite<OnboardingPollPayload>('/api/v1/onboarding.verify', { attempt_id: attemptId, code })
+}
+
+// ---- MCP Client 只读管理面（M12-WP3 #1018）----
+// 仅 GET admin HTTP；token 闸后；不直连 IPC/SQLite/MCP server；无写命令。
+
+export function mcpServersList() {
+  return apiAuth<McpServersListPayload>('/api/v1/mcp.servers.list')
+}
+
+export function mcpServerGet(serverId: string) {
+  return apiAuth<McpServerGetPayload>(
+    '/api/v1/mcp.servers.get',
+    { params: { server_id: serverId } },
+  )
+}
+
+export function mcpBridgeToolsList(serverId?: string) {
+  return apiAuth<McpBridgeToolsListPayload>(
+    '/api/v1/mcp.bridge.tools.list',
+    serverId ? { params: { server_id: serverId } } : {},
+  )
 }
