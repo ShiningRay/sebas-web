@@ -20,6 +20,25 @@ export interface AgentsListPayload {
   agents: AgentEntry[]
 }
 
+// 外部渠道会话的来源投影（M11-WP3 #929，契约 09 §sessions.list）：
+// 非外部会话（internal / hooks / subagent / fork / collaboration）为 null。
+export interface SessionSource {
+  channel_type: string
+  account_id: string
+  account_name: string
+  conversation_type: string
+  conversation_id: string
+  thread_id: string | null
+  title: string | null
+}
+
+// 最近一条转录的预览：空历史会话为 null。
+export interface SessionLastMessage {
+  preview: string
+  sender_id: string | null
+  at: string
+}
+
 export interface SessionEntry {
   session_key: string
   agent_id: string
@@ -29,6 +48,9 @@ export interface SessionEntry {
   archived_path: string | null
   // kind='fork_child' 的会话所属 fork；其余 kind 与「只有转录的隐式行」显式 null
   fork_id: string | null
+  // 以下两项是 #929 之后的管理面字段；旧网关不返回时为 undefined，渲染方须回退会话键。
+  source?: SessionSource | null
+  last_message?: SessionLastMessage | null
 }
 
 export interface SessionsListPayload {

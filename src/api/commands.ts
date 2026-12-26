@@ -440,6 +440,20 @@ export function metricsScheduling() {
   return apiAuth<Record<string, unknown>>('/api/v1/metrics.scheduling')
 }
 
+export interface SessionQueueGetPayload {
+  session_key: string
+  batches: Array<{ batch_id: string; status: string; seal_reason: string | null }>
+  in_flight: string | null
+  pending_load: unknown
+}
+
+// 会话队列概览（token 闸后）：in_flight 为当前运行中 batch_id（无则 null），用于在途状态权威对账
+export function sessionsQueueGet(sessionKey: string) {
+  return apiAuth<SessionQueueGetPayload>('/api/v1/sessions.queue.get', {
+    params: { session_key: sessionKey },
+  })
+}
+
 export function schedulingConfigGet() {
   return apiAuth<Record<string, unknown>>('/api/v1/config.scheduling.get')
 }

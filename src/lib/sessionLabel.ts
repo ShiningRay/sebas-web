@@ -16,7 +16,8 @@
 // - agent:<agent>:internal:collaboration:<from_agent>   智能体间协作
 // - agent:<agent>:hooks:webhook:<name>                  Webhook
 // - agent:<agent>:engine:orchestration                  编排引擎（4 段）
-// 段数按主仓 SessionKey.split 的严格口径（peer 可含 /，不含 :）；其它形状原样返回键，不拆。
+// 段数按主仓 SessionKey.split 的严格口径：前四段按 `:` 切，第五段 peer 保留余下全部
+// （可含 `/` 与 `:`——qqbot 的 peer 是 `c2c:<openid>` / `group:<openid>`）；其它形状原样返回键。
 // 本文件不引运行时依赖，可脱离浏览器直接核对。
 
 export type SessionParts =
@@ -28,14 +29,30 @@ export type SessionParts =
   | { kind: 'orchestration' }
   | { kind: 'unknown' }
 
-export function parseSessionKey(sessionKey: string): SessionParts {
-  const parts = sessionKey.split(':')
-  if (parts[0] !== 'agent') return { kind: 'unknown' }
-  if (parts.length >= 6 && parts[2] === 'internal' && parts[3] === 'fork') {
-    return { kind: 'fork', forkId: parts.slice(4, -1).join(':'), member: parts[parts.length - 1] }
+// 主仓 `SessionKey.split` 用 Crystal 的 split(":", 5)：第 5 段拿到余下全部字符。
+// JS 的 split(':', 5) 会把余段丢掉（qqbot 的 peer 因此被截成 'c2c'），必须手工切。
+function splitFive(sessionKey: string): string[] | null {
+  const parts: string[] = []
+  let from = 0
+  for (let index = 0; index < 4; index += 1) {
+    const at = sessionKey.indexOf(':', from)
+    if (at < 0) return null
+    parts.push(sessionKey.slice(from, at))
+    from = at + 1
   }
-  if (parts.length === 4 && parts[2] === 'engine' && parts[3] === 'orchestration') return { kind: 'orchestration' }
-  if (parts.length !== 5) return { kind: 'unknown' }
+  parts.push(sessionKey.slice(from))
+  return parts
+}
+
+export function parseSessionKey(sessionKey: string): SessionParts {
+  const segments = sessionKey.split(':')
+  if (segments[0] !== 'agent') return { kind: 'unknown' }
+  if (segments.length >= 6 && segments[2] === 'internal' && segments[3] === 'fork') {
+    return { kind: 'fork', forkId: segments.slice(4, -1).join(':'), member: segments[segments.length - 1] }
+  }
+  if (segments.length === 4 && segments[2] === 'engine' && segments[3] === 'orchestration') return { kind: 'orchestration' }
+  const parts = splitFive(sessionKey)
+  if (!parts) return { kind: 'unknown' }
   const [, , account, channel, peer] = parts
   if (!account || !channel || !peer) return { kind: 'unknown' }
   // 内部来源按渠道段判定，与主仓 SessionKey.kind_for 同口径。
