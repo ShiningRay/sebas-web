@@ -455,6 +455,73 @@ export interface ExternalFailuresListPayload {
   provider_verification: ProviderVerification[]
 }
 
+// ---- 记忆（M11.3-WP5 memory.* 五层文件 + memory.entries.list 索引条目）----
+
+export interface MemoryLayerMeta {
+  exists: boolean
+  bytes: number
+  lines: number
+  mtime: string | null
+  // note 层汇总附加字段；其余层无
+  count?: number
+}
+
+export interface MemoryNoteMeta {
+  date: string
+  exists: boolean
+  bytes: number
+  lines: number
+  mtime: string | null
+}
+
+export interface MemoryListPayload {
+  agent_id: string
+  layers: Record<string, MemoryLayerMeta>
+  notes: MemoryNoteMeta[]
+}
+
+export interface MemoryReadPayload {
+  agent_id: string
+  layer: string
+  date: string | null
+  exists: boolean
+  bytes: number
+  sha256: string
+  content: string
+}
+
+export interface MemoryStatusPayload {
+  agent_id: string
+  inject: { enabled: boolean; soul: number; memory: number; user: number }
+  consolidate: { enabled: boolean; window: number; idle_after_seconds: number }
+  history: { max_lines: number; entry_chars: number }
+  consolidation: {
+    cursor: number | null
+    last_at: string | null
+    blocked_after: number | null
+    inflight: boolean
+    last_result: Record<string, unknown> | null
+  }
+  indexed_notes: number
+}
+
+export interface MemoryEntry {
+  kind: string
+  key: string
+  body: string
+}
+
+export interface MemoryEntriesListPayload {
+  agent_id: string
+  query: string | null
+  kind: string | null
+  limit: number
+  offset: number
+  total: number
+  truncated: boolean
+  entries: MemoryEntry[]
+}
+
 // ---- MCP Client 只读管理面（M12-WP3 #1018；主仓契约 §8.1，2026-12-25）----
 // 所有字段只读；缺失字段显式 null，前端不得把 null/缺失写成 0 或 healthy。
 // config 仅安全白名单摘要（不含 env / URL / token_ref / client_id / 命令）。

@@ -3,7 +3,7 @@
 // - 会话：sessions.list 原生 agent_id 过滤（后端真实字段）；
 // - 分叉：forkBranches 按 child.agent_id === root.agent_id 归组，天然带归属；
 // - 审批：条目按 run 维度管理，无 agent 归属口径——Tab 内呈现全局列表并明示；
-// - 记忆：受控投影按批次管理，无 agent 归属口径——同上诚实标注。
+// - 记忆：五层记忆文件 + 按 agent 归属过滤 note 的 FTS 索引条目（memory.*）。
 // Tab 选中态存 URL search（?tab=），对齐原型「?sec=」口径。
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -202,9 +202,9 @@ export function AgentDetailPage() {
         {tab === 'memory' && (
           <div className="space-y-2">
             <p className="text-[11px] text-neutral-500">
-              {t('记忆受控投影按批次管理，无 agent 归属口径——此处呈现全局投影列表。')}
+              {t('五层记忆文件与索引条目按当前智能体过滤；memory.save 的全局条目会列出。')}
             </p>
-            <MemoryPage />
+            <MemoryPage agentId={agentId} />
           </div>
         )}
         {tab === 'settings' && (
